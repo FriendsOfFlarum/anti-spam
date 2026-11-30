@@ -48,6 +48,11 @@ class PhoneDetectorTest extends TestCase
         yield 'followed by a year' => ['Call +919876543210 2024 only', ['+919876543210']];
         yield 'two numbers in a row' => ['+919876543210 919876543211', ['+919876543210']];
         yield 'no trailing space before a bracket' => ['Dial +14155552671 (E164)', ['+14155552671']];
+        // A post that got through: colons are a separator people use too.
+        yield 'colons in brackets' => ['Segera hubungi layanan di +62 (0815:9933:929) melalui WhatsApp', ['+62 (0815:9933:929']];
+        yield 'colons' => ['Call +62:815:9933:929 today', ['+62:815:9933:929']];
+        yield 'colons and spaces' => ['Call +62: 815: 9933: 929 today', ['+62: 815: 9933: 929']];
+        yield 'zero-width space after a colon' => ["Call +62 (0815:9\u{200B}933:929)", ["+62 (0815:9\u{200B}933:929"]];
     }
 
     #[Test]
@@ -80,6 +85,10 @@ class PhoneDetectorTest extends TestCase
         yield 'dashed zero-padded id' => ['INV-00123456789'];
         yield 'hashed zero-padded id' => ['Order #00123456789'];
         yield 'path segment' => ['GET /api/00123456789'];
+        yield 'times after a number too short to be one' => ['Score +5 at 10:30:45:12'];
+        yield 'zero-padded time' => ['Logged 12:00:00:00 1234 5678'];
+        yield 'time range after a time zone' => ['Meet at GMT+1 18:30-20:30 tomorrow'];
+        yield 'time range after a vote' => ['+1 12:30–14:30 works for me'];
     }
 
     #[Test]
@@ -116,6 +125,8 @@ class PhoneDetectorTest extends TestCase
         yield 'pairs of digits' => ['Appelez le 01 23 45 67 89', ['01 23 45 67 89']];
         yield 'followed by a year' => ['WA 0811-2506-6288 2024', ['0811-2506-6288']];
         yield 'fullwidth digits' => ['WA ０８１１-２５０６-６２８８', ['０８１１-２５０６-６２８８']];
+        yield 'colons' => ['WA 0815:9933:9290 sekarang', ['0815:9933:9290']];
+        yield 'bracketed with colons, after a country code without a plus' => ['WA 62 (0815:9933:929)', ['(0815:9933:929']];
         // An international candidate too long to be a number is not a number, and must not take
         // the local one after it down with it.
         // Only the group glued to the word is lost, not the number before it.
@@ -156,6 +167,11 @@ class PhoneDetectorTest extends TestCase
         yield 'glued to an underscore after' => ['Ref 08123456789_x'];
         yield 'list of pairs' => ['Scores 05 12 23 34 45 56'];
         yield 'bracketed labelled id' => ['Invoice:(081125066288)'];
+        yield 'clock times' => ['Open 08:30:00 to 09:45:00 daily'];
+        yield 'clock time with milliseconds' => ['At 09:30:15:250 it failed'];
+        yield 'two clock times' => ['Open 09:30:15 10:45 daily'];
+        // The cued extractor's: counting them again would score them twice.
+        yield 'after a country code without a plus' => ['WhatsApp 62 0815 9933 9290'];
         // International numbers are the other extractor's: counting them again would score them twice.
         yield 'international with a trunk zero' => ['Call +62 0811-2506-6288'];
         yield 'international' => ['Call +44 20 7946 0958'];
@@ -196,5 +212,117 @@ class PhoneDetectorTest extends TestCase
         $content = 'WA 0811-2506-6288 now. 0'.str_repeat('9', 100000);
 
         $this->assertSame(['0811-2506-6288'], PhoneDetector::extractLocalPhoneNumbers($content));
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string>}>
+     */
+    public static function cuedPhoneNumbers(): iterable
+    {
+        // A post that got through: the country code without its `+`, after the channel to use.
+        yield 'country code without a plus' => [
+            'Cara mengatasi lupa User ID / Username BRImo anda hubungi layanan WhatsApp BRi di 62815 993 3929 atau melialui Call Center BRI Life di 620815 993 3929 dilakukan secara mandiri',
+            ['62815 993 3929', '620815 993 3929'],
+        ];
+        yield 'unbroken' => ['hubungi 6281599339290 sekarang', ['6281599339290']];
+        yield 'dashed' => ['Call me on 1-234-567-8900', ['1-234-567-8900']];
+        yield 'abbreviated number' => ['WhatsApp No. 62815 993 3929', ['62815 993 3929']];
+        yield 'two abbreviations' => ['Tel. No. 44 20 7946 0958', ['44 20 7946 0958']];
+        yield 'exclamation marks' => ['CALL NOW!!! 919876543210', ['919876543210']];
+        yield 'dashed onto the phone word' => ['WA-62815 993 3929', ['62815 993 3929']];
+        yield 'slashed onto the phone word' => ['WA/6281599339290', ['6281599339290']];
+        yield 'full stop onto the phone word' => ['Tel.919876543210', ['919876543210']];
+        yield 'markdown emphasis' => ['__WhatsApp__ 62815 993 3929', ['62815 993 3929']];
+        yield 'a nearer phone word after a label' => ['Contact account support: WhatsApp 62815 993 3929', ['62815 993 3929']];
+        yield 'dotted groups that are not an address' => ['WA 62.812.345.678', ['62.812.345.678']];
+        yield 'more dotted groups than an address' => ['WhatsApp 33.6.12.34.56.78', ['33.6.12.34.56.78']];
+        yield 'dashed groups that are not a date' => ['Phone: 44-20-7946-0958', ['44-20-7946-0958']];
+        yield 'dotted' => ['WA 62.815.9933.929', ['62.815.9933.929']];
+        yield 'after a colon' => ['Phone: 44 20 7946 0958', ['44 20 7946 0958']];
+        yield 'any case' => ['WHATSAPP 919876543210', ['919876543210']];
+        yield 'three words in between' => ['WhatsApp kami di nomor 6281599339290', ['6281599339290']];
+        yield 'call us' => ['Call us 919876543210', ['919876543210']];
+        yield 'tel with a full stop' => ['Tel. 44 20 7946 0958', ['44 20 7946 0958']];
+        yield 'call centre' => ['Call centre: 919876543210', ['919876543210']];
+        yield 'whats app spaced' => ['whats app 919876543210', ['919876543210']];
+        yield 'followed by a word' => ['WA 919876543210 now', ['919876543210']];
+        yield 'followed by a group glued to a word' => ['WA 62815 993 3929 24jam', ['62815 993 3929']];
+        yield 'fullwidth digits' => ['WA ９１９８７６５４３２１０', ['９１９８７６５４３２１０']];
+    }
+
+    #[Test]
+    #[DataProvider('cuedPhoneNumbers')]
+    public function it_finds_numbers_without_a_prefix_after_a_phone_word(string $content, array $expected): void
+    {
+        $this->assertSame($expected, PhoneDetector::extractCuedPhoneNumbers($content));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function notCuedPhoneNumbers(): iterable
+    {
+        yield 'no phone word' => ['Order 10012345678 never arrived'];
+        yield 'phone word too far before' => ['WhatsApp extraordinarily disproportionate 10012345678'];
+        // `call` is a verb in a support thread.
+        yield 'call as a verb' => ['I tried to call the API but my order 10012345678 never arrived'];
+        yield 'call, then a number' => ['Each call 10012345678 times'];
+        yield 'too many words in between' => ['WhatsApp is great said my friend 10012345678'];
+        yield 'a label in between' => ['Contact support about order 10012345678'];
+        yield 'a ticket in between' => ['Contact us, ticket 10012345678'];
+        yield 'a label before another word' => ['Contact support, order number 10012345678'];
+        yield 'imei' => ['phone IMEI 356938035643809'];
+        yield 'date and time' => ['Last contact: 2026-11-30 14:05'];
+        yield 'day-first date and time' => ['Phone bought 30-11-2026 10:45'];
+        yield 'ip address' => ['My phone at 192.168.178.120 cannot reach it'];
+        yield 'ip address and port' => ['I tried to contact the server at 192.168.1.10:8080'];
+        yield 'phone word in another sentence' => ['Call me. Order 10012345678 never arrived'];
+        yield 'phone word in another paragraph' => ["WhatsApp me\n10012345678"];
+        yield 'phone word in another sentence, full width' => ['WhatsApp。 1234567890 is my order'];
+        yield 'phone word before a paragraph separator' => ["WhatsApp\u{2029}1234567890"];
+        yield 'a plural label' => ['Contact us about orders 10012345678'];
+        yield 'timestamp' => ['SMS webhook timestamp 1700000000000'];
+        yield 'ipv6 address' => ['Contact the server at 2001:4860:4860::8888'];
+        yield 'bengali trunk zero' => ['Phone ০১৭১২৩৪৫৬৭৮'];
+        yield 'digits in between' => ['WhatsApp 2 friends 10012345678'];
+        yield 'phone word inside another word' => ['Recall 10012345678 and swap 10012345678'];
+        yield 'too short' => ['WA 62815 993'];
+        yield 'too long' => ['WA 1234567890123456789'];
+        yield 'single-digit groups' => ['WhatsApp 1 2 3 4 5 6 7 8 9 0'];
+        yield 'glued to a word' => ['WA ID10012345678'];
+        yield 'hashed id' => ['WhatsApp about #10012345678'];
+        yield 'dashed id' => ['WhatsApp about INV-10012345678'];
+        yield 'amount' => ['WhatsApp charges came to 1,234,567.89 this year'];
+        // Numbers with a prefix or a trunk zero are the other extractors': counting them again would score them twice.
+        yield 'international' => ['WhatsApp +62 815 993 3929'];
+        yield 'international, spaced plus' => ['WhatsApp + 62 815 993 3929'];
+        yield 'double zero prefix' => ['WhatsApp 00 62 815 993 3929'];
+        yield 'local' => ['WhatsApp 0815 9933 9290'];
+        yield 'local, after a bracket' => ['WhatsApp (0815) 9933 9290'];
+    }
+
+    #[Test]
+    #[DataProvider('notCuedPhoneNumbers')]
+    public function it_leaves_numbers_without_a_phone_word_alone(string $content): void
+    {
+        $this->assertSame([], PhoneDetector::extractCuedPhoneNumbers($content));
+    }
+
+    #[Test]
+    public function many_phone_words_are_read_in_linear_time(): void
+    {
+        $content = str_repeat('WA call 12 ', 20000);
+
+        $start = microtime(true);
+        $this->assertSame([], PhoneDetector::extractCuedPhoneNumbers($content));
+        $this->assertLessThan(0.5, microtime(true) - $start);
+    }
+
+    #[Test]
+    public function a_huge_run_of_digits_does_not_break_the_cued_pattern(): void
+    {
+        $content = 'WA 62815 993 3929 now. WA 6'.str_repeat('9', 100000);
+
+        $this->assertSame(['62815 993 3929'], PhoneDetector::extractCuedPhoneNumbers($content));
     }
 }

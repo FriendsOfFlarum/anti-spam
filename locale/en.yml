@@ -64,7 +64,9 @@ fof-anti-spam:
 
         detectors_heading: Detection Methods
         detect_phones_label: Detect phone numbers
-        detect_phones_help: Flag content containing phone numbers in international format.
+        detect_phones_help: >
+          Flag content containing phone numbers in international format, such as +62 815 9933 929,
+          or written without the + shortly after a word such as WhatsApp or "call me".
         detect_local_phones_label: Also detect phone numbers in local format
         detect_local_phones_help: >
           Also count numbers written without a country code, starting with 0, such as

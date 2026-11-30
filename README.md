@@ -334,7 +334,17 @@ matched: "Held for approval: new account with an email address on {domain}".
 
 **Phone Number Detector**
 - Matches international phone numbers with a `+` or `00` prefix and 9 to 15 digits, spaced, dashed,
-  dotted or bracketed: `+1234567890`, `00 123 456 7890`, `+44 (0)20 7946 0958`, `+(91) 98765 43210`
+  dotted, bracketed or split by colons: `+1234567890`, `00 123 456 7890`, `+44 (0)20 7946 0958`,
+  `+(91) 98765 43210`, `+62 (0815:9933:929)`. A colon only joins groups of three digits or more,
+  so a clock time (`GMT+1 18:30`) is not taken for part of a number
+- Also matches a number without the prefix, 10 to 15 digits, when a word naming a way to ring or
+  message someone comes at most three words before it, in the same sentence and paragraph
+  (WhatsApp, WA, phone, tel, SMS, hotline, contact, call center, call me, hubungi, teléfono and a
+  few more): `WhatsApp BRI di 62815 993 3929`. Without such a word a bare run of digits is left
+  alone, as it is far more often an order number, an amount or a timestamp. So is one labelled as
+  something else (`contact support about order number 10012345678`), a date and an IP address.
+  `call` on its own is not enough (`call the API`). A number that starts with `0` is a local
+  one (below)
 - Digits from any script count and spaces of any width, so fullwidth digits, no-break spaces and
   dashes of any kind do not slip through; nor does a number glued to a word (`call+91…`) or
   followed by more digits
@@ -343,7 +353,7 @@ matched: "Held for approval: new account with an email address on {domain}".
 
 - **Local format** (off by default; **Also detect phone numbers in local format**, or
   `blockLocalPhoneNumbers()`): numbers written for callers in the same country, with a leading `0`
-  and 10 to 13 digits: `0811-2506-6288`, `07700 900123`, `(021) 5555 1234`, `01 23 45 67 89`,
+  and 10 to 13 digits: `0811-2506-6288`, `0815:9933:9290`, `07700 900123`, `(021) 5555 1234`, `01 23 45 67 89`,
   `081125066288`. They are harder to tell apart from dates and reference numbers, so the shape is
   stricter: the area or operator code is 3 to 5 digits (unless the number is five pairs), no group
   is a single digit, and anything glued to a word on either side, or after `#`, `:`, `=`, `/`,
