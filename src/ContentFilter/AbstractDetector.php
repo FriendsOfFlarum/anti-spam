@@ -60,8 +60,11 @@ abstract class AbstractDetector implements DetectorInterface
 
     /**
      * Strip BBCode and HTML from content for analysis.
+     *
+     * With $keepLineBreaks, a run of whitespace holding a blank line becomes one line break
+     * instead of one space, so both forms have the same length and offsets carry across.
      */
-    protected function stripFormatting(string $content): string
+    protected function stripFormatting(string $content, bool $keepLineBreaks = false): string
     {
         // Remove TextFormatter XML tags like <r>, <t>, <s>, etc.
         $content = preg_replace(self::MARKUP_TAG, ' ', $content);
@@ -70,7 +73,9 @@ abstract class AbstractDetector implements DetectorInterface
         $content = html_entity_decode($content, ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
         // Normalize whitespace
-        $content = preg_replace('/\s+/', ' ', $content);
+        $content = $keepLineBreaks
+            ? preg_replace_callback('/\s+/', fn (array $m) => substr_count($m[0], "\n") > 1 ? "\n" : ' ', $content)
+            : preg_replace('/\s+/', ' ', $content);
 
         return trim($content);
     }
