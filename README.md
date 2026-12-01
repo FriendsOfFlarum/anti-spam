@@ -444,6 +444,7 @@ Each is used when present and simply not offered when absent:
 | `fof/user-bio` | Checks bios for spam, and clears them when a user is marked as a spammer |
 | `fof/masquerade` | Checks custom profile answers for spam, and clears them when a user is marked as a spammer |
 | `flarum/tags` | Moving a spammer's discussions to a quarantine tag |
+| `flarum/gdpr` | Marks the address an account registered from as personal data |
 | `fof/oauth`, `fof/passport` | OAuth registrations are checked on the same route as ordinary ones |
 
 ## More integrations
