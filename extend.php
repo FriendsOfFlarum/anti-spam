@@ -15,6 +15,7 @@ use Flarum\Api\Resource\ForumResource;
 use Flarum\Api\Resource\UserResource;
 use Flarum\Audit\Extend\Audit;
 use Flarum\Extend;
+use Flarum\Gdpr\Extend\UserData as GdprUserData;
 use Flarum\Search\Database\DatabaseSearchDriver;
 use Flarum\User\Event\Saving as UserSaving;
 use Flarum\User\User;
@@ -156,6 +157,11 @@ return [
         ->whenExtensionEnabled('fof-masquerade', fn () => [
             (new Extend\Event())
                 ->listen('eloquent.saving: '.MasqueradeAnswer::class, Listener\CheckMasqueradeAnswerContent::class),
+        ])
+        // GDPR already exports the column and clears it on erasure, so it needs no data type of its own.
+        ->whenExtensionEnabled('flarum-gdpr', fn () => [
+            (new GdprUserData())
+                ->addPiiKeysForSerialization('registration_ip'),
         ])
         ->whenExtensionEnabled('flarum-audit', fn () => [
             (new Audit())
