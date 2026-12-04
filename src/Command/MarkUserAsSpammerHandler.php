@@ -23,6 +23,7 @@ use Flarum\User\Guest;
 use Flarum\User\User;
 use FoF\AntiSpam\Event\MarkedUserAsSpammer;
 use FoF\AntiSpam\Job\ReportSpammerJob;
+use FoF\AntiSpam\Listener\RecordModerationOutcomes;
 use FoF\Masquerade\Answer;
 use Illuminate\Contracts\Events\Dispatcher as Events;
 use Illuminate\Contracts\Queue\Queue;
@@ -81,9 +82,18 @@ class MarkUserAsSpammerHandler
 
         $this->reportToStopForumSpam($user);
 
-        $this->handleDiscussions($user, $actor);
+        // Recorded for all of them at once, before the posts may be deleted, rather than as each
+        // one is hidden or deleted.
+        RecordModerationOutcomes::confirm($user);
+        RecordModerationOutcomes::$paused = true;
 
-        $this->handlePosts($user, $actor);
+        try {
+            $this->handleDiscussions($user, $actor);
+            $this->handlePosts($user, $actor);
+        } finally {
+            RecordModerationOutcomes::$paused = false;
+        }
+
         $this->handleUser($user, $actor);
 
         $this->events->dispatch(
