@@ -173,8 +173,8 @@ class RecordModerationOutcomes
                 ? $q->whereNull('outcome')->orWhere('outcome', PostCheck::OUTCOME_OVERTURNED)
                 : $q->whereNull('outcome'))
             ->update([
-            'outcome' => $outcome,
-            'decided_at' => Carbon::now(),
-        ]);
+                'outcome' => $outcome,
+                'decided_at' => Carbon::now(),
+            ]);
     }
 }

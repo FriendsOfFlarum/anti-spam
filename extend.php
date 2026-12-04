@@ -16,7 +16,6 @@ use Flarum\Api\Resource\ForumResource;
 use Flarum\Api\Resource\UserResource;
 use Flarum\Audit\Extend\Audit;
 use Flarum\Extend;
-use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Flarum\Gdpr\Extend\UserData as GdprUserData;
 use Flarum\Search\Database\DatabaseSearchDriver;
 use Flarum\User\Event\Saving as UserSaving;
@@ -26,6 +25,7 @@ use FoF\AntiSpam\Event\PostWasFlaggedAsSpam;
 use FoF\AntiSpam\Event\RegistrationWasBlocked;
 use FoF\AntiSpam\Extend\ContentFilter as ContentFilterExtender;
 use FoF\Masquerade\Answer as MasqueradeAnswer;
+use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 
 return [
     (new Extend\Frontend('forum'))

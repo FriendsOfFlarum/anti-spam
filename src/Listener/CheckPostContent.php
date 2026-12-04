@@ -12,8 +12,8 @@
 namespace FoF\AntiSpam\Listener;
 
 use Carbon\Carbon;
-use Flarum\Flags\Flag;
 use Flarum\Discussion\Event\Started;
+use Flarum\Flags\Flag;
 use Flarum\Post\Event\Posted;
 use Flarum\Post\Event\Revised;
 use Flarum\Post\Event\Saving;

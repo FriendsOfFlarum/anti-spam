@@ -24,9 +24,9 @@ use FoF\AntiSpam\ContentFilter\Detectors\AiDetector;
 use FoF\AntiSpam\Extend\ContentFilter;
 use FoF\AntiSpam\Tests\fixtures\ZebraDetector;
 use Illuminate\Contracts\Cache\Repository as Cache;
+use Laravel\Ai\Exceptions\ProviderConnectionException;
 use Laravel\Ai\Prompts\AgentPrompt;
 use PHPUnit\Framework\Attributes\Test;
-use Laravel\Ai\Exceptions\ProviderConnectionException;
 use RuntimeException;
 
 class AiSpamCheckTest extends TestCase

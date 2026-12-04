@@ -200,6 +200,7 @@ class BlockedRegistrationStatsTest extends TestCase
             $this->assertTrue(ctype_digit((string) $key), 'Buckets should be keyed by unix timestamp');
         }
     }
+
     #[Test]
     public function posts_caught_are_counted_by_what_caught_them()
     {
