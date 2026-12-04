@@ -17,6 +17,7 @@ use Flarum\Testing\integration\RetrievesAuthorizedUsers;
 use Flarum\Testing\integration\TestCase;
 use Flarum\User\User;
 use FoF\AntiSpam\Model\BlockedRegistration;
+use FoF\AntiSpam\Model\PostCheck;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -198,5 +199,36 @@ class BlockedRegistrationStatsTest extends TestCase
         foreach (array_keys($timed) as $key) {
             $this->assertTrue(ctype_digit((string) $key), 'Buckets should be keyed by unix timestamp');
         }
+    }
+    #[Test]
+    public function posts_caught_are_counted_by_what_caught_them()
+    {
+        $now = Carbon::now();
+        $row = fn (int $id, ?string $by, ?string $verdict, ?string $outcome, Carbon $at) => [
+            'id' => $id, 'post_id' => $id, 'discussion_id' => 1, 'caught_by' => $by, 'ai_verdict' => $verdict,
+            'outcome' => $outcome, 'caught_at' => $by ? $at : null, 'created_at' => $at,
+            'judged_at' => in_array($verdict, [PostCheck::VERDICT_SPAM, PostCheck::VERDICT_CLEAN], true) ? $at : null,
+        ];
+
+        $this->prepareDatabase([
+            PostCheck::class => [
+                $row(1, PostCheck::CAUGHT_BY_RULES, null, null, $now->copy()->subDay()),
+                $row(2, PostCheck::CAUGHT_BY_RULES, null, PostCheck::OUTCOME_OVERTURNED, $now->copy()->subDays(2)),
+                $row(3, PostCheck::CAUGHT_BY_RULES, null, null, $now->copy()->subDays(10)),
+                $row(4, PostCheck::CAUGHT_BY_AI, PostCheck::VERDICT_SPAM, PostCheck::OUTCOME_CONFIRMED, $now->copy()->subDay()),
+                $row(5, PostCheck::CAUGHT_BY_AI, PostCheck::VERDICT_SPAM, PostCheck::OUTCOME_OVERTURNED, $now->copy()->subDays(20)),
+                $row(6, PostCheck::CAUGHT_BY_MEMBERS, PostCheck::VERDICT_CLEAN, null, $now->copy()->subDay()),
+                $row(7, null, PostCheck::VERDICT_CLEAN, null, $now->copy()->subDay()),
+                $row(8, PostCheck::CAUGHT_BY_AI, PostCheck::VERDICT_SPAM, null, $now->copy()->subDays(40)),
+            ],
+        ]);
+
+        $stats = $this->stats(['period' => 'lifetime']);
+
+        $this->assertSame(['period' => 2, 'previousPeriod' => 1, 'overturned' => 1], $stats['postsCaught']['rules']);
+        $this->assertSame(['period' => 1, 'previousPeriod' => 0, 'overturned' => 0], $stats['postsCaught']['ai']);
+        $this->assertSame(['period' => 1, 'previousPeriod' => 0, 'overturned' => 0, 'aiJudgedClean' => 1], $stats['postsCaught']['members']);
+        $this->assertArrayNotHasKey('aiLast30Days', $stats);
+        $this->assertSame(['judged' => 4, 'caught' => 2, 'confirmed' => 1, 'overturned' => 1, 'missed' => 1], $this->stats(['period' => 'ai'])['aiLast30Days']);
     }
 }

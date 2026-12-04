@@ -71,13 +71,18 @@ class Analyzer
         $ignored = $context['ignore_detectors'] ?? [];
 
         // Run all detectors
-        foreach ($this->detectors as $detector) {
+        $ordered = [
+            ...array_filter($this->detectors, fn (DetectorInterface $d) => ! $d instanceof ExpensiveDetector),
+            ...array_filter($this->detectors, fn (DetectorInterface $d) => $d instanceof ExpensiveDetector),
+        ];
+
+        foreach ($ordered as $detector) {
             try {
                 if (! $detector->isEnabled() || in_array($detector::class, $ignored, true)) {
                     continue;
                 }
 
-                $score = $detector->analyze($content, $user, $context);
+                $score = $detector->analyze($content, $user, ['score_so_far' => $totalScore] + $context);
 
                 if ($score->isSpam()) {
                     $detectorScores[$detector->getName()] = $score;

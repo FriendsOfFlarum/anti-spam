@@ -2,6 +2,7 @@ import { extend, override } from 'flarum/common/extend';
 import Post from 'flarum/forum/components/Post';
 import app from 'flarum/forum/app';
 import humanTime from 'flarum/common/utils/humanTime';
+import PostControls from 'flarum/forum/utils/PostControls';
 import Flag from 'ext:flarum/flags/forum/models/Flag';
 
 /**
@@ -25,7 +26,15 @@ export default function addSpamFlagType() {
       return app.translator.trans('fof-anti-spam.forum.post.held_email_domain_text', { domain: flag.reason() });
     }
 
+    if (flag.type() === 'ai_check') {
+      return app.translator.trans('fof-anti-spam.forum.post.ai_check_text');
+    }
+
     // Otherwise, return the original result
     return originalReason(flag);
   });
+
+  // The server removes it when a moderator approves the post, so the controls should too.
+  const controls = PostControls as typeof PostControls & { flagTypesRemovedOnApproval?: string[] };
+  (controls.flagTypesRemovedOnApproval ??= []).push('ai_check');
 }

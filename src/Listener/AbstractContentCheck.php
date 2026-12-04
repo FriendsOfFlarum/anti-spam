@@ -22,6 +22,7 @@ use FoF\AntiSpam\ContentFilter\Analyzer;
 use FoF\AntiSpam\ContentFilter\ConfigurationManager;
 use FoF\AntiSpam\ContentFilter\FlagAccount;
 use FoF\AntiSpam\Event\PostWasFlaggedAsSpam;
+use FoF\AntiSpam\Model\PostCheck;
 use Illuminate\Contracts\Events\Dispatcher;
 use Psr\Log\LoggerInterface;
 
@@ -197,6 +198,38 @@ abstract class AbstractContentCheck
             $firstPost->is_approved = false;
             $firstPost->save();
         }
+    }
+
+    /**
+     * Records that the checks caught a post, crediting the AI when the rules alone would have
+     * let it through.
+     */
+    protected function recordCatch(int $postId, int $discussionId, AnalysisResult $result): void
+    {
+        $rules = 0;
+        $ai = null;
+
+        foreach ($result->getDetectorScores() as $score) {
+            if (($score->getMetadata()['detector'] ?? null) === 'ai') {
+                $ai = $score;
+            } else {
+                $rules += $score->getScore();
+            }
+        }
+
+        $rulesAlone = ($rules >= (int) $this->config->get('flag_threshold') && $this->config->get('auto_flag'))
+            || ($rules >= (int) $this->config->get('spam_threshold') && $this->config->get('auto_unapprove'));
+
+        $check = PostCheck::forPost($postId, $discussionId);
+        $check->markCaught($rulesAlone ? PostCheck::CAUGHT_BY_RULES : PostCheck::CAUGHT_BY_AI);
+
+        if ($ai !== null) {
+            $check->ai_verdict = PostCheck::VERDICT_SPAM;
+            $check->ai_confidence = (int) ($ai->getMetadata()['confidence'] ?? 0);
+            $check->judged_at = Carbon::now();
+        }
+
+        $check->save();
     }
 
     /**

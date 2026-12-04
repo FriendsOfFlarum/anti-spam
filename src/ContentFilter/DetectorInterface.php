@@ -23,7 +23,10 @@ interface DetectorInterface
      *
      * @param string $content The content to analyze
      * @param User $user The user who created the content
-     * @param array<string, mixed> $context Additional context (e.g., 'type' => 'discussion_title')
+     * @param array<string, mixed> $context Additional context (e.g., 'type' => 'discussion_title').
+     *                                      `score_so_far` is the total of the detectors run before
+     *                                      this one; an ExpensiveDetector runs after every ordinary
+     *                                      one, but not necessarily after other expensive ones
      * @return SpamScore The spam score with details
      */
     public function analyze(string $content, User $user, array $context = []): SpamScore;

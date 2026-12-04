@@ -15,6 +15,13 @@ interface Measure {
   previousPeriod: number;
 }
 
+interface Caught {
+  period: number;
+  previousPeriod: number;
+  overturned: number;
+  aiJudgedClean?: number;
+}
+
 interface LifetimeStats {
   registrationsBlocked: Measure;
   /**
@@ -27,6 +34,7 @@ interface LifetimeStats {
   postsFlagged?: Measure;
   byReason: Record<string, number>;
   byProvider: Record<string, number>;
+  postsCaught: Record<'rules' | 'ai' | 'members', Caught>;
 }
 
 /**
@@ -36,7 +44,8 @@ interface LifetimeStats {
  * filter caught, users marked as spammers afterwards — each against the previous week, because
  * a raw count says nothing on its own about whether things are improving.
  *
- * The latter two are only shown when flarum/audit is enabled, since that is what records them.
+ * Users marked as spammers and posts flagged are only shown when flarum/audit is enabled, since
+ * that is what records them.
  */
 export default class BlockedRegistrationsWidget extends DashboardWidget {
   lifetime: LifetimeStats | null = null;
@@ -114,8 +123,42 @@ export default class BlockedRegistrationsWidget extends DashboardWidget {
           {this.awaitingReview()}
         </div>
       </div>,
+      this.postsCaught(),
       this.topReason(),
     ];
+  }
+
+  /**
+   * What caught this week's spam posts, and how often moderators disagreed: a count alone would
+   * flatter whichever check flags the most.
+   */
+  private postsCaught(): Mithril.Children {
+    const caught = this.lifetime?.postsCaught;
+
+    if (this.loading || !caught) return null;
+
+    const ai = app.initializers.has('flarum-ai') || caught.ai.period > 0 || caught.ai.previousPeriod > 0;
+    const line = (key: string, c: Caught, note?: Mithril.Children) => (
+      <li>
+        {app.translator.trans(`${PREFIX}.${key}`, { count: c.period })} {this.change(c)} {note}
+      </li>
+    );
+    const overturned = (c: Caught) => !!c.overturned && app.translator.trans(`${PREFIX}.overturned`, { count: c.overturned });
+
+    return (
+      <div className="SpamDefenceWidget-caught">
+        <h3 className="SpamDefenceWidget-heading">{app.translator.trans(`${PREFIX}.posts_caught`)}</h3>
+        <ul>
+          {line('caught_by_rules', caught.rules, overturned(caught.rules))}
+          {ai && line('caught_by_ai', caught.ai, overturned(caught.ai))}
+          {line(
+            'caught_by_members',
+            caught.members,
+            ai && !!caught.members.aiJudgedClean && app.translator.trans(`${PREFIX}.ai_judged_clean`, { count: caught.members.aiJudgedClean })
+          )}
+        </ul>
+      </div>
+    );
   }
 
   /**
@@ -171,7 +214,7 @@ export default class BlockedRegistrationsWidget extends DashboardWidget {
    * easily as more getting through — so this is coloured neutrally and left for the admin to
    * read, rather than being dressed up as good or bad.
    */
-  private change(measure?: Measure): Mithril.Children {
+  private change(measure?: Pick<Measure, 'period' | 'previousPeriod'>): Mithril.Children {
     if (!measure || measure.previousPeriod === 0) return null;
 
     const delta = Math.round(((measure.period - measure.previousPeriod) / measure.previousPeriod) * 100);

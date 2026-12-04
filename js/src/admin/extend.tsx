@@ -3,11 +3,13 @@ import Extend from 'flarum/common/extenders';
 import Link from 'flarum/common/components/Link';
 import { default as commonExtend } from '../common/extend';
 import AntiSpamSettingsPage from './components/AntiSpamSettingsPage';
+import AiCatchSummary from './components/AiCatchSummary';
 
 // Initializers rather than the enabled list, which still names extensions that safe mode left out.
 const flagsEnabled = () => app.initializers.has('flarum-flags');
 const approvalEnabled = () => app.initializers.has('flarum-approval');
 const tagsEnabled = () => app.initializers.has('flarum-tags');
+const aiEnabled = () => app.initializers.has('flarum-ai');
 
 export default [
   ...commonExtend,
@@ -222,6 +224,18 @@ export default [
       tab: 'content-filter',
       label: app.translator.trans('fof-anti-spam.admin.settings.content-filter.posting_rate_heading'),
     }))
+    .section(() =>
+      aiEnabled()
+        ? {
+            id: 'cf-ai',
+            tab: 'content-filter',
+            label: app.translator.trans('fof-anti-spam.admin.settings.content-filter.ai_heading'),
+            description: app.translator.trans('fof-anti-spam.admin.settings.content-filter.ai_introduction', {
+              a: <Link href={app.route('extension', { id: 'flarum-ai' })} />,
+            }),
+          }
+        : null
+    )
     .section(() => ({
       id: 'cf-thresholds',
       tab: 'content-filter',
@@ -349,6 +363,32 @@ export default [
       min: 1,
       label: app.translator.trans('fof-anti-spam.admin.settings.content-filter.burst_minutes_label'),
     }))
+    .setting(() =>
+      aiEnabled()
+        ? {
+            section: 'cf-ai',
+            setting: 'fof-anti-spam.content-filter.ai_score',
+            type: 'number',
+            placeholder: '30',
+            min: 0,
+            max: 100,
+            label: app.translator.trans('fof-anti-spam.admin.settings.content-filter.ai_score_label'),
+            help: app.translator.trans('fof-anti-spam.admin.settings.content-filter.ai_score_help'),
+          }
+        : null
+    )
+    .setting(() =>
+      aiEnabled()
+        ? {
+            section: 'cf-ai',
+            setting: 'fof-anti-spam.content-filter.ai_hold',
+            type: 'boolean',
+            label: app.translator.trans('fof-anti-spam.admin.settings.content-filter.ai_hold_label'),
+            help: app.translator.trans('fof-anti-spam.admin.settings.content-filter.ai_hold_help'),
+          }
+        : null
+    )
+    .customSetting(() => (aiEnabled() ? <AiCatchSummary /> : null), 0, 'cf-ai')
     .setting(() => ({
       section: 'cf-thresholds',
       setting: 'fof-anti-spam.content-filter.flag_threshold',
