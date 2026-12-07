@@ -5,6 +5,12 @@ interface Measure {
     period: number;
     previousPeriod: number;
 }
+interface Caught {
+    period: number;
+    previousPeriod: number;
+    overturned: number;
+    aiJudgedClean?: number;
+}
 interface LifetimeStats {
     registrationsBlocked: Measure;
     /**
@@ -17,6 +23,7 @@ interface LifetimeStats {
     postsFlagged?: Measure;
     byReason: Record<string, number>;
     byProvider: Record<string, number>;
+    postsCaught: Record<'rules' | 'ai' | 'members', Caught>;
 }
 /**
  * How the forum is holding up against spam.
@@ -25,7 +32,8 @@ interface LifetimeStats {
  * filter caught, users marked as spammers afterwards — each against the previous week, because
  * a raw count says nothing on its own about whether things are improving.
  *
- * The latter two are only shown when flarum/audit is enabled, since that is what records them.
+ * Users marked as spammers and posts flagged are only shown when flarum/audit is enabled, since
+ * that is what records them.
  */
 export default class BlockedRegistrationsWidget extends DashboardWidget {
     lifetime: LifetimeStats | null;
@@ -37,6 +45,11 @@ export default class BlockedRegistrationsWidget extends DashboardWidget {
     content(): JSX.Element;
     private error;
     private figures;
+    /**
+     * What caught this week's spam posts, and how often moderators disagreed: a count alone would
+     * flatter whichever check flags the most.
+     */
+    private postsCaught;
     /**
      * One metric: its all-time total, the last seven days, and how that compares with the seven
      * days before.
