@@ -11,6 +11,7 @@
 
 namespace FoF\AntiSpam;
 
+use Flarum\Ai\Extend\Ai as AiFeatures;
 use Flarum\Api\Resource\ForumResource;
 use Flarum\Api\Resource\UserResource;
 use Flarum\Audit\Extend\Audit;
@@ -22,7 +23,9 @@ use Flarum\User\User;
 use FoF\AntiSpam\Event\MarkedUserAsSpammer;
 use FoF\AntiSpam\Event\PostWasFlaggedAsSpam;
 use FoF\AntiSpam\Event\RegistrationWasBlocked;
+use FoF\AntiSpam\Extend\ContentFilter as ContentFilterExtender;
 use FoF\Masquerade\Answer as MasqueradeAnswer;
+use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 
 return [
     (new Extend\Frontend('forum'))
@@ -128,20 +131,32 @@ return [
         // Empty means no domain is held, which is the behaviour that shipped.
         ->default('fof-anti-spam.content-filter.held_email_domains', '')
         ->default('fof-anti-spam.content-filter.blocked_words', '')
-        ->default('fof-anti-spam.content-filter.advanced_block_patterns', '[]'),
+        ->default('fof-anti-spam.content-filter.advanced_block_patterns', '[]')
+        // Below spam_threshold, so the AI's word alone flags a post for a moderator but does
+        // not hide it.
+        ->default('fof-anti-spam.content-filter.ai_score', ContentFilter\Detectors\AiDetector::DEFAULT_SCORE)
+        ->default('fof-anti-spam.content-filter.ai_hold', false),
 
     (new Extend\ServiceProvider())
         ->register(Providers\SfsProvider::class)
         ->register(Providers\ContentFilterProvider::class),
 
     (new Extend\Event())
+        // Before the content check, which leaves a post already held to whatever holds it.
+        ->subscribe(Listener\HoldPostsByEmailDomain::class)
         ->subscribe(Listener\CheckPostContent::class)
         ->subscribe(Listener\CheckDiscussionContent::class)
-        ->subscribe(Listener\HoldPostsByEmailDomain::class)
+        ->subscribe(Listener\RecordModerationOutcomes::class)
         ->listen(UserSaving::class, Listener\CheckUsernameContent::class)
         ->listen(RegistrationWasBlocked::class, Listener\ReportBlockedRegistration::class),
 
     new Extend\ApiResource(Api\Resource\BlockedRegistrationResource::class),
+
+    (new Extend\Console())
+        ->command(Console\SettleHeldPostsCommand::class)
+        ->schedule(Console\SettleHeldPostsCommand::class, function (ScheduledEvent $event): void {
+            $event->everyFiveMinutes();
+        }),
 
     (new Extend\Conditional())
         // The display name a spammer picks follows them onto every post they make.
@@ -162,6 +177,12 @@ return [
         ->whenExtensionEnabled('flarum-gdpr', fn () => [
             (new GdprUserData())
                 ->addPiiKeysForSerialization('registration_ip'),
+        ])
+        ->whenExtensionEnabled('flarum-ai', fn () => [
+            (new AiFeatures())
+                ->systemFeature(ContentFilter\Detectors\AiDetector::FEATURE, 'fof-anti-spam.admin.ai.feature_label', 'fof-anti-spam.admin.ai.feature_description'),
+            (new ContentFilterExtender())
+                ->detector(ContentFilter\Detectors\AiDetector::class),
         ])
         ->whenExtensionEnabled('flarum-audit', fn () => [
             (new Audit())

@@ -13,7 +13,9 @@ namespace FoF\AntiSpam\Extend;
 
 use Flarum\Extend\ExtenderInterface;
 use Flarum\Extension\Extension;
+use FoF\AntiSpam\ContentFilter\Analyzer;
 use FoF\AntiSpam\ContentFilter\ConfigurationManager;
+use FoF\AntiSpam\ContentFilter\DetectorInterface;
 use FoF\AntiSpam\ContentFilter\HeldEmailDomains;
 use Illuminate\Contracts\Container\Container;
 
@@ -37,6 +39,11 @@ class ContentFilter implements ExtenderInterface
      * @var array<string, mixed>
      */
     private array $config = [];
+
+    /**
+     * @var array<class-string<DetectorInterface>>
+     */
+    private array $detectors = [];
 
     /**
      * Monitor every user's posts, not only those of new accounts.
@@ -302,6 +309,21 @@ class ContentFilter implements ExtenderInterface
     }
 
     /**
+     * Add a detector of your own. Its score is added to the others'. Ordinary detectors run in
+     * the order they were added, then every ExpensiveDetector. It is run for everyone the listeners check, established members included: call
+     * AbstractDetector::shouldMonitorUser() to keep to the monitoring window. Extending
+     * AbstractDetector also lets disableDetector() turn it off.
+     *
+     * @param class-string<DetectorInterface> $detectorClass Resolved from the container.
+     */
+    public function detector(string $detectorClass): self
+    {
+        $this->detectors[] = $detectorClass;
+
+        return $this;
+    }
+
+    /**
      * Enable content filtering (can be disabled entirely).
      */
     public function enabled(bool $enabled = true): self
@@ -321,15 +343,22 @@ class ContentFilter implements ExtenderInterface
 
     public function extend(Container $container, ?Extension $extension = null): void
     {
-        // Register the configuration in the container
-        $container->extend(ConfigurationManager::class, function ($manager, $container) {
-            if (! $manager) {
-                $manager = $container->make(ConfigurationManager::class);
-            }
+        // The configuration replaces any set before it, so an extender that only adds detectors
+        // must leave it alone.
+        if ($this->config !== []) {
+            $container->extend(ConfigurationManager::class, function ($manager, $container) {
+                if (! $manager) {
+                    $manager = $container->make(ConfigurationManager::class);
+                }
 
-            $manager->setCodeConfig($this->config);
+                $manager->setCodeConfig($this->config);
 
-            return $manager;
-        });
+                return $manager;
+            });
+        }
+
+        foreach ($this->detectors as $detectorClass) {
+            $container->extend(Analyzer::class, fn (Analyzer $analyzer, Container $container) => $analyzer->addDetector($container->make($detectorClass)));
+        }
     }
 }

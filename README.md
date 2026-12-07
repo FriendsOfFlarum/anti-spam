@@ -132,6 +132,19 @@ many spam flags are open right now.
 
 Both audit-backed figures count from the point `flarum/audit` is installed onward.
 
+Below them, **posts caught this week** says what caught each spam post and how often moderators
+disagreed, against the previous week:
+
+- By the content filter's rules: the score crossed the flag or spam threshold without the AI
+- By the AI: only the AI's score carried it across
+- Reported as spam by members, with how many of those the AI had judged clean
+
+A catch is overturned when a moderator approves the post or dismisses its flags, and confirmed when a
+moderator hides or deletes it or its discussion, which marking the author as a spammer does. Authors
+removing their own posts decide nothing. These counts are kept in this extension's own table, so they
+need no other extension, and records older than a year are deleted. With the AI check on, its section
+on the Content Filter tab gives its last 30 days the same way, beside the score that tunes it.
+
 The widget is self-contained: it needs no other extension to display, and styles itself rather
 than borrowing from one.
 
@@ -273,7 +286,12 @@ return [
         ->assignFlagsToModerator(1)  // User ID; without it, the account chosen in the admin panel
 
         // Disable specific detectors if needed
-        ->disableDetector(PhoneDetector::class),
+        ->disableDetector(PhoneDetector::class)
+
+        // Add a detector of your own (a DetectorInterface, resolved from the container). Its score
+        // is added to the built-in detectors'. It runs for established members too: extend
+        // AbstractDetector and call shouldMonitorUser() to keep to the monitoring window.
+        ->detector(MyDetector::class),
 ];
 ```
 
@@ -414,6 +432,46 @@ matched: "Held for approval: new account with an email address on {domain}".
 - Supports multi-word phrases (e.g. "crypto pump")
 - Advanced: Custom regex patterns via the admin panel or `extend.php`
 
+**AI Spam Check** (with `flarum/ai`)
+- Asks an AI model whether a monitored account's post, discussion title, display name or bio is
+  spam. Turn on the "Spam checks" feature, and choose its connection, model and
+  daily token limit, on flarum/ai's admin page (flarum/ai 2.1.0-beta.3 or later). It runs for the
+  forum itself, so there's no permission to grant
+- Adds 30 points when the model calls something spam. With the default thresholds that flags a post
+  for a moderator without hiding it, and the flag gives the model's reason. A profile field has no flag:
+  it is refused only once the total reaches the spam threshold. Set the score on the Content Filter
+  tab: at the spam threshold or above, the AI alone can hold a post or refuse a profile field. With 0,
+  nothing is sent
+- It only ever adds to the score, so content that talks the model round gets no further than it would
+  without AI
+- The model is only asked when its score could change the outcome: not when the other detectors
+  already hold the content, nor for a profile field the score can't push to the spam threshold. A new
+  discussion is one call, for its first post, with the title alongside. The same text is judged once
+  an hour, and one account can cause at most 20 calls an hour, so editing in a loop can't spend the
+  daily limit
+- Set a daily token limit for the feature on flarum/ai's page: the per-account cap doesn't stop many
+  new accounts from causing many calls, and with a limit used up the check stops until the next day
+- Not sent: discussions marked private (fof/byobu's, and discussions awaiting approval, unless
+  it's only the AI hold below that holds them), fof/masquerade answers, guests' posts, usernames, and anything written while signing up, which
+  would make every applicant wait for the call. Content in tags with restricted visibility is sent,
+  as are replies awaiting approval in public discussions
+- After a call fails, none is made for a minute, so an outage doesn't make every post wait
+- The post and its discussion's title go to your AI provider. A post is judged once it is saved, by a
+  queued job, so with a queue worker nobody waits for the model; on Flarum's default sync queue
+  the job runs at the end of the request, which then waits for it. If a call fails, times out (10 seconds) or a limit is used up, the other detectors decide
+  alone. An edit is judged too, but the AI's verdict only flags a published post that was edited, never
+  hides it; the call is counted against the editor.
+  Discussion titles when renamed, and profile fields, are judged while they are saved
+- **Hold posts the AI could hide until it has judged them** (off by default): when the AI's score
+  could carry a new post to the spam threshold, the post waits hidden, marked for moderators as
+  "Being checked by AI", and is published when the AI clears it. Without it, such a post is published
+  at once and hidden afterwards if the AI calls it spam, after its notifications have gone out. A held
+  post the AI hasn't judged within 10 minutes is published by the scheduled
+  `fof:anti-spam:settle-held-posts` command, so the hold needs Flarum's scheduler running (a cron job
+  that runs `php flarum schedule:run` every minute). A moderator who approves,
+  hides or deletes a held post first has the last word: the verdict then only adds a flag. A post
+  something else holds too, such as flarum/approval or a held email domain, stays for a moderator
+
 ## Deployment note: client IP addresses
 
 Registration checks, the blocked-registration log, the recorded registration address and the
@@ -445,6 +503,7 @@ Each is used when present and simply not offered when absent:
 | `fof/masquerade` | Checks custom profile answers for spam, and clears them when a user is marked as a spammer |
 | `flarum/tags` | Moving a spammer's discussions to a quarantine tag |
 | `flarum/gdpr` | Marks the address an account registered from as personal data |
+| `flarum/ai` | An AI model judges what monitored accounts write, alongside the other detectors |
 | `fof/oauth`, `fof/passport` | OAuth registrations are checked on the same route as ordinary ones |
 
 ## More integrations

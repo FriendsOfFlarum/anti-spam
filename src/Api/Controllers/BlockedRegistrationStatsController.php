@@ -16,6 +16,7 @@ use DateTime;
 use Flarum\Extension\ExtensionManager;
 use Flarum\Http\RequestUtil;
 use FoF\AntiSpam\Model\BlockedRegistration;
+use FoF\AntiSpam\Model\PostCheck;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Arr;
@@ -31,10 +32,10 @@ use Psr\Http\Server\RequestHandlerInterface;
  * turned away at the door, posts the content filter catches from accounts that got in, and
  * users a moderator later marks as spammers.
  *
- * Only registration blocks are stored by this extension. The other two are read from the audit
- * log — actions this extension registers itself — because that is the only durable record:
- * flarum/flags deletes a flag row when it is dismissed and when its post is deleted, so that
- * table can only answer what is currently awaiting review, which is reported separately.
+ * Registration blocks and post catches are stored by this extension. Flags raised and users
+ * marked as spammers are read from the audit log, because flarum/flags deletes a flag row when it
+ * is dismissed and when its post is deleted, so that table can only answer what is currently
+ * awaiting review, which is reported separately.
  *
  * Served by this extension, and depending on nothing else to display it.
  */
@@ -63,6 +64,10 @@ class BlockedRegistrationStatsController implements RequestHandlerInterface
 
         if (Arr::get($query, 'period') === 'lifetime') {
             return new JsonResponse($this->lifetime());
+        }
+
+        if (Arr::get($query, 'period') === 'ai') {
+            return new JsonResponse(['aiLast30Days' => $this->cache->remember('fof-anti-spam.stats.ai', self::$cacheTtl, fn () => $this->aiLast30Days())]);
         }
 
         return new JsonResponse($this->timed());
@@ -95,6 +100,8 @@ class BlockedRegistrationStatsController implements RequestHandlerInterface
             // falling number here means moderation is working rather than spam abating.
             $stats['flagsAwaitingReview'] = $this->db->table('flags')->where('type', 'spam')->count();
 
+            $stats['postsCaught'] = $this->postCatches($week, $previousWeek);
+
             // The durable counts live in the audit log, which does not delete. Both are
             // actions this extension registers itself, so they are only available when
             // flarum/audit is enabled.
@@ -116,6 +123,65 @@ class BlockedRegistrationStatsController implements RequestHandlerInterface
 
             return $stats;
         });
+    }
+
+    /**
+     * Outcomes count towards the week the post was caught in, not the week they were decided.
+     *
+     * @return array<string, array<string, int>>
+     */
+    private function postCatches(Carbon $since, Carbon $previousSince): array
+    {
+        $rows = PostCheck::query()
+            ->select('caught_by')
+            ->selectRaw('SUM(CASE WHEN caught_at >= ? THEN 1 ELSE 0 END) as period', [$since])
+            ->selectRaw('SUM(CASE WHEN caught_at < ? THEN 1 ELSE 0 END) as previous_period', [$since])
+            ->selectRaw('SUM(CASE WHEN caught_at >= ? AND outcome = ? THEN 1 ELSE 0 END) as overturned', [$since, PostCheck::OUTCOME_OVERTURNED])
+            ->selectRaw('SUM(CASE WHEN caught_at >= ? AND ai_verdict = ? THEN 1 ELSE 0 END) as ai_judged_clean', [$since, PostCheck::VERDICT_CLEAN])
+            ->whereNotNull('caught_by')
+            ->where('caught_at', '>=', $previousSince)
+            ->groupBy('caught_by')
+            ->get()
+            ->keyBy('caught_by');
+
+        $count = fn (string $by, string $column) => (int) ($rows[$by]->{$column} ?? 0);
+        $week = [];
+
+        foreach ([PostCheck::CAUGHT_BY_RULES, PostCheck::CAUGHT_BY_AI, PostCheck::CAUGHT_BY_MEMBERS] as $by) {
+            $week[$by] = [
+                'period' => $count($by, 'period'),
+                'previousPeriod' => $count($by, 'previous_period'),
+                'overturned' => $count($by, 'overturned'),
+            ];
+        }
+
+        $week[PostCheck::CAUGHT_BY_MEMBERS]['aiJudgedClean'] = $count(PostCheck::CAUGHT_BY_MEMBERS, 'ai_judged_clean');
+
+        return $week;
+    }
+
+    /**
+     * @return array{judged: int, caught: int, confirmed: int, overturned: int, missed: int}
+     */
+    private function aiLast30Days(): array
+    {
+        $since = Carbon::now()->subDays(30);
+
+        $row = PostCheck::query()
+            ->selectRaw('SUM(CASE WHEN caught_by = ? THEN 1 ELSE 0 END) as caught', [PostCheck::CAUGHT_BY_AI])
+            ->selectRaw('SUM(CASE WHEN caught_by = ? AND outcome = ? THEN 1 ELSE 0 END) as confirmed', [PostCheck::CAUGHT_BY_AI, PostCheck::OUTCOME_CONFIRMED])
+            ->selectRaw('SUM(CASE WHEN caught_by = ? AND outcome = ? THEN 1 ELSE 0 END) as overturned', [PostCheck::CAUGHT_BY_AI, PostCheck::OUTCOME_OVERTURNED])
+            ->selectRaw('SUM(CASE WHEN caught_by = ? AND ai_verdict = ? THEN 1 ELSE 0 END) as missed', [PostCheck::CAUGHT_BY_MEMBERS, PostCheck::VERDICT_CLEAN])
+            ->where('caught_at', '>=', $since)
+            ->first();
+
+        return [
+            'judged' => PostCheck::query()->where('judged_at', '>=', $since)->count(),
+            'caught' => (int) ($row->caught ?? 0),
+            'confirmed' => (int) ($row->confirmed ?? 0),
+            'overturned' => (int) ($row->overturned ?? 0),
+            'missed' => (int) ($row->missed ?? 0),
+        ];
     }
 
     /**

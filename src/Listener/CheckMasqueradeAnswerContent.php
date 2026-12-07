@@ -14,6 +14,7 @@ namespace FoF\AntiSpam\Listener;
 use Flarum\Foundation\ValidationException;
 use Flarum\Locale\TranslatorInterface;
 use FoF\AntiSpam\ContentFilter\Analyzer;
+use FoF\AntiSpam\ContentFilter\Detectors\AiDetector;
 use FoF\AntiSpam\ContentFilter\Detectors\EmailDetector;
 use FoF\AntiSpam\ContentFilter\Detectors\UrlDetector;
 use FoF\Masquerade\Answer;
@@ -65,7 +66,12 @@ class CheckMasqueradeAnswerContent
             'type' => 'profile',
             'field' => 'masquerade.'.$answer->field_id,
             'user_id' => $owner->id,
-            'ignore_detectors' => self::IGNORED_FOR_TYPE[(string) $answer->field?->type] ?? [],
+            'ignore_detectors' => [
+                ...self::IGNORED_FOR_TYPE[(string) $answer->field?->type] ?? [],
+                // Masquerade saves every answer in one transaction: a call each would hold it open
+                // for seconds per field.
+                AiDetector::class,
+            ],
         ]);
 
         // Held to the unapprove threshold, as every other profile field is.
