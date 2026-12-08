@@ -22,10 +22,12 @@ Automatically detect and hold spam content from new users before it becomes visi
 
 - **Smart User Targeting**: By default, only monitors new accounts: until they are past both a few
   posts and a few hours since their first post. The hours run from the first post, not from
-  registration, so an account left unused before it starts posting gains nothing by waiting. That
-  window is one-way — an account that clears it is never examined again — so **Monitor all users**
-  can be turned on to check every post instead. Useful against compromised accounts and accounts
-  that post harmlessly for a while before starting. Edits are judged the same way: an
+  registration, so an account left unused before it starts posting gains nothing by waiting. The
+  window starts again when an account posts after a silence (180 days by default) or changes its
+  email address, which is how a stolen account usually starts posting. **Monitor all users**
+  can be turned on to check every post instead, which also catches a compromised account that
+  keeps posting under the same address, and accounts that post harmlessly for a while before
+  starting. Edits are judged the same way: an
   account that has left the window can edit links into its earlier posts unchecked, which only
   **Monitor all users** prevents. Administrators, and anyone whose
   group can hide discussions, are exempt either way
@@ -211,7 +213,8 @@ To set up the content filter, on the **Content Filter** tab:
 
 1. Enable content filtering
 2. Configure user targeting (monitor everyone, or new accounts: until both a post count and a number
-   of hours since the first post are passed)
+   of hours since the first post are passed, starting again after a long silence or an email
+   change)
 3. Enable detectors (phones, local-format phones, emails, URLs, repeated posts) and set the
    posting rate limit
 4. Set spam score thresholds
@@ -235,8 +238,9 @@ return [
         // Enable/disable content filtering
         ->enabled(true)
 
-        // User targeting: monitor every user, not just new accounts. Supersedes the two
-        // windows below, which can only ever exempt an account permanently once it clears them
+        // User targeting: monitor every user, not just new accounts. Supersedes the
+        // windows below, which an account clears for good unless it falls silent or changes
+        // its email address
         ->monitorAllUsers()
 
         // User targeting: an account is monitored until it is past both of these. Held posts
@@ -244,6 +248,11 @@ return [
         // registration, so leaving an account unused before posting gains nothing
         ->monitorUsersUpToPostCount(5)
         ->monitorUsersUpToHoursOld(24)
+
+        // User targeting: an account that posts after this many days without a public post is
+        // monitored again from its first post back, as is one whose email address changes.
+        // 0 turns off the silence; a new email address still restarts the window
+        ->monitorUsersReturningAfterDays(180)
 
         // Hold every post from new accounts on these email domains (and their subdomains)
         // for approval. Added to the domains listed in the admin panel
@@ -353,8 +362,9 @@ matched: "Held for approval: new account with an email address on {domain}".
 **Phone Number Detector**
 - Matches international phone numbers with a `+` or `00` prefix and 9 to 15 digits, spaced, dashed,
   dotted, bracketed or split by colons: `+1234567890`, `00 123 456 7890`, `+44 (0)20 7946 0958`,
-  `+(91) 98765 43210`, `+62 (0815:9933:929)`. A colon only joins groups of three digits or more,
-  so a clock time (`GMT+1 18:30`) is not taken for part of a number
+  `+(91) 98765 43210`, `+62 (0815:9933:929)`, `+62815:99:33:929`. A colon joins groups unless
+  they read as a clock time (one or two digits on their own, a colon, two more), so `GMT+1 18:30`
+  is not taken for part of a number
 - Also matches a number without the prefix, 10 to 15 digits, when a word naming a way to ring or
   message someone comes at most three words before it, in the same sentence and paragraph
   (WhatsApp, WA, phone, tel, SMS, hotline, contact, call center, call me, hubungi, teléfono and a

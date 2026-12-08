@@ -21,11 +21,11 @@ use PHPUnit\Framework\Attributes\Test;
 /**
  * Monitoring every post, not just those from new accounts.
  *
- * The default window — a user's first few posts, or their first day — is one-way: once an
- * account is past it, nothing it posts is ever examined again. That misses the cases that
- * matter most, because they all involve accounts that have already earned the exemption: a
- * long-standing member whose credentials are stolen, an account that waits out the thresholds
- * before starting, or a member who simply turns.
+ * The default window — a user's first few posts, or their first day — restarts only after a
+ * long silence or an email change. That misses accounts that have already earned the
+ * exemption and keep posting: a member whose credentials are stolen and whose address the thief
+ * leaves alone, an account that waits out the thresholds before starting, or a member who
+ * simply turns.
  *
  * Administrators and anyone who can hide discussions stay exempt in both modes.
  */

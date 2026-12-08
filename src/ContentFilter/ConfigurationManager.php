@@ -346,6 +346,10 @@ class ConfigurationManager
                 'value' => $this->get('monitor_hours_old'),
                 'isCodeConfigured' => $this->isCodeConfigured('monitor_hours_old'),
             ],
+            'monitorDormantDays' => [
+                'value' => $this->get('monitor_dormant_days'),
+                'isCodeConfigured' => $this->isCodeConfigured('monitor_dormant_days'),
+            ],
             'detectPhones' => [
                 'value' => $this->get('detect_phones'),
                 'isCodeConfigured' => $this->isCodeConfigured('detect_phones'),

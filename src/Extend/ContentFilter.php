@@ -28,6 +28,7 @@ use Illuminate\Contracts\Container\Container;
  *     ->monitorAllUsers()
  *     ->monitorUsersUpToPostCount(5)
  *     ->monitorUsersUpToHoursOld(24)
+ *     ->monitorUsersReturningAfterDays(180)
  *     ->allowDomain('youtube.com')
  *     ->blockPhoneNumbers(true)
  *     ->spamScoreThreshold(70)
@@ -49,8 +50,8 @@ class ContentFilter implements ExtenderInterface
      * Monitor every user's posts, not only those of new accounts.
      *
      * Administrators and anyone who can hide discussions stay exempt. This supersedes the
-     * post-count and account-age windows, which can
-     * only ever exempt an account permanently once it clears them.
+     * post-count and account-age windows, which an account clears for good unless it falls
+     * silent or changes its email address.
      */
     public function monitorAllUsers(bool $monitor = true): self
     {
@@ -78,6 +79,17 @@ class ContentFilter implements ExtenderInterface
     public function monitorUsersUpToHoursOld(int $hours): self
     {
         $this->config['monitor_hours_old'] = $hours;
+
+        return $this;
+    }
+
+    /**
+     * Monitor an account again, as if new, when it posts after N days without a public post: the
+     * post count and hours start again from its first post back. 0 turns it off.
+     */
+    public function monitorUsersReturningAfterDays(int $days): self
+    {
+        $this->config['monitor_dormant_days'] = $days;
 
         return $this;
     }
@@ -113,8 +125,8 @@ class ContentFilter implements ExtenderInterface
     /**
      * Hold every post from a new account for approval when its email address is on one of
      * these domains (or a subdomain of one). "New" is the monitoring window set by
-     * monitorUsersUpToPostCount() and monitorUsersUpToHoursOld(); monitorAllUsers() does not
-     * extend it. Added to any domains listed in the admin panel.
+     * monitorUsersUpToPostCount() and monitorUsersUpToHoursOld(), restarted by an email change
+     * or as monitorUsersReturningAfterDays() says; monitorAllUsers() does not extend it. Added to any domains listed in the admin panel.
      *
      * @param array<string> $domains
      */
