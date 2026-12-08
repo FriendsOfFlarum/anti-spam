@@ -12,6 +12,9 @@ export default class HandleSpammerModal extends FormModal<HandleSpammerModalAttr
     hardDeletePosts: Stream<boolean>;
     moveDiscussionsToQuarantine: Stream<boolean>;
     reportToSfs: Stream<boolean>;
+    canDeleteUser: boolean;
+    canDeleteDiscussions: boolean;
+    canDeletePosts: boolean;
     oninit(vnode: Mithril.Vnode<HandleSpammerModalAttrs>): void;
     className(): string;
     title(): any[];
