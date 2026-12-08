@@ -24,7 +24,8 @@ Automatically detect and hold spam content from new users before it becomes visi
   posts and a few hours since their first post. The hours run from the first post, not from
   registration, so an account left unused before it starts posting gains nothing by waiting. The
   window starts again when an account posts after a silence (180 days by default) or changes its
-  email address, which is how a stolen account usually starts posting. **Monitor all users**
+  email address, which is how a stolen account usually starts posting. It can also start again
+  after a password change, which is off by default. **Monitor all users**
   can be turned on to check every post instead, which also catches a compromised account that
   keeps posting under the same address, and accounts that post harmlessly for a while before
   starting. Edits are judged the same way: an
@@ -239,8 +240,7 @@ return [
         ->enabled(true)
 
         // User targeting: monitor every user, not just new accounts. Supersedes the
-        // windows below, which an account clears for good unless it falls silent or changes
-        // its email address
+        // windows below, which an account clears until something restarts them
         ->monitorAllUsers()
 
         // User targeting: an account is monitored until it is past both of these. Held posts
@@ -253,6 +253,10 @@ return [
         // monitored again from its first post back, as is one whose email address changes.
         // 0 turns off the silence; a new email address still restarts the window
         ->monitorUsersReturningAfterDays(180)
+
+        // User targeting: also monitor an account again from its first post after its
+        // password changes. Off by default
+        ->monitorUsersAfterPasswordChange()
 
         // Hold every post from new accounts on these email domains (and their subdomains)
         // for approval. Added to the domains listed in the admin panel

@@ -29,6 +29,7 @@ use Illuminate\Contracts\Container\Container;
  *     ->monitorUsersUpToPostCount(5)
  *     ->monitorUsersUpToHoursOld(24)
  *     ->monitorUsersReturningAfterDays(180)
+ *     ->monitorUsersAfterPasswordChange()
  *     ->allowDomain('youtube.com')
  *     ->blockPhoneNumbers(true)
  *     ->spamScoreThreshold(70)
@@ -50,8 +51,8 @@ class ContentFilter implements ExtenderInterface
      * Monitor every user's posts, not only those of new accounts.
      *
      * Administrators and anyone who can hide discussions stay exempt. This supersedes the
-     * post-count and account-age windows, which an account clears for good unless it falls
-     * silent or changes its email address.
+     * post-count and account-age windows, which an account clears until something restarts
+     * them: see MonitoredUsers::isNew().
      */
     public function monitorAllUsers(bool $monitor = true): self
     {
@@ -95,6 +96,17 @@ class ContentFilter implements ExtenderInterface
     }
 
     /**
+     * Monitor an account again, as if new, after its password changes: the post count and hours
+     * start again from its first post after the change.
+     */
+    public function monitorUsersAfterPasswordChange(bool $monitor = true): self
+    {
+        $this->config['monitor_after_password_change'] = $monitor;
+
+        return $this;
+    }
+
+    /**
      * Add a single allowed domain for URLs.
      */
     public function allowDomain(string $domain): self
@@ -125,8 +137,8 @@ class ContentFilter implements ExtenderInterface
     /**
      * Hold every post from a new account for approval when its email address is on one of
      * these domains (or a subdomain of one). "New" is the monitoring window set by
-     * monitorUsersUpToPostCount() and monitorUsersUpToHoursOld(), restarted by an email change
-     * or as monitorUsersReturningAfterDays() says; monitorAllUsers() does not extend it. Added to any domains listed in the admin panel.
+     * monitorUsersUpToPostCount() and monitorUsersUpToHoursOld(), with the restarts
+     * MonitoredUsers::isNew() lists; monitorAllUsers() does not extend it. Added to any domains listed in the admin panel.
      *
      * @param array<string> $domains
      */

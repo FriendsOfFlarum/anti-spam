@@ -96,7 +96,8 @@ class PhoneDetector extends AbstractDetector
      * here: a check that could fail after the run would make the engine read the rest of it
      * again from every later `0`, which is quadratic in a crafted post. trimToLocalNumber() drops
      * the glued group instead (`08123456789AB` is a reference, `… 24h` is not part of a number).
-     * Likewise `::` after groups joined by colons, which makes them an IPv6 address.
+     * Likewise a colon after groups joined by colons, which makes them part of an IPv6 address
+     * (`0123:45:6789::`, `0123:45:6789:abcd::`).
      */
     protected const string LOCAL_PATTERN = '~
         (?<! [\p{L}\p{N}_+\x{FF0B}.,:=/\#\-(] )
@@ -105,7 +106,7 @@ class PhoneDetector extends AbstractDetector
             ZERO (?! ZERO ) (?= \p{Nd} )
             GROUP (?: SEPARATOR{1,3}+ GROUP )*+
         )
-        (?<ipv6> :: )?+
+        (?<ipv6> : )?+
         (?<glued> [\p{L}\p{N}_] )?+
     ~xu';
 

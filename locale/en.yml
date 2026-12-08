@@ -39,8 +39,9 @@ fof-anti-spam:
         monitor_all_users_help: >
           Check every post, not just those from new accounts. Without this, an account that passes
           the limits below is examined again only after a long silence or a change of email
-          address, which misses a compromised account that keeps posting under the same address,
-          and one that posts harmlessly for a while before posting spam. Administrators, and anyone whose group can hide discussions, are never monitored
+          address (or password, if turned on below). That misses a compromised account whose
+          thief changes none of those, and one that posts harmlessly for a while before posting
+          spam. Administrators, and anyone whose group can hide discussions, are never monitored
           either way. Expect more false positives from established members, so review your
           thresholds before turning this on.
         monitor_post_count_label: Monitor users up to post count
@@ -59,8 +60,14 @@ fof-anti-spam:
           An account that posts after this many days without a public post is monitored again as
           if new: the post count and hours above start again from its first post back. So do
           they when its email address changes, from its first post after the change. That is how
-          a stolen account usually starts posting. With 0, a silence never restarts the window; a new email address still
-          does.
+          a stolen account usually starts posting. With 0, a silence never restarts the window; a
+          new email address still does.
+        monitor_after_password_change_label: Monitor users again after a password change
+        monitor_after_password_change_help: >
+          Treat an account as new again from its first post after its password changes, for the
+          post count and hours above. This catches a thief who takes over through the owner's
+          mailbox and leaves the email address alone, but it also checks members who change their
+          password for ordinary reasons.
 
         held_email_domains_heading: Hold New Accounts by Email Domain
         held_email_domains_label: Email domains to hold

@@ -183,6 +183,7 @@ class PhoneDetectorTest extends TestCase
         yield 'two clock times' => ['Open 09:30:15 10:45 daily'];
         yield 'compressed ipv6 address' => ['Bind to 0123::45:6789 instead'];
         yield 'compressed ipv6 address ending in a gap' => ['Bind to 0123:45:6789:: instead'];
+        yield 'ipv6 address with a group of letters' => ['Bind to 0123:45:6789:abcd:: instead'];
         // The cued extractor's: counting them again would score them twice.
         yield 'after a country code without a plus' => ['WhatsApp 62 0815 9933 9290'];
         // International numbers are the other extractor's: counting them again would score them twice.

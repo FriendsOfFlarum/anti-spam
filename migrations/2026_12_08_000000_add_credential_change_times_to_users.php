@@ -13,4 +13,5 @@ use Flarum\Database\Migration;
 
 return Migration::addColumns('users', [
     'email_changed_at' => ['dateTime', 'nullable' => true],
+    'password_changed_at' => ['dateTime', 'nullable' => true],
 ]);

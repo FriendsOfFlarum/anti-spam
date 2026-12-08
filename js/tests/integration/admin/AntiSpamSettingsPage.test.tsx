@@ -43,6 +43,7 @@ const tabOfSetting: Record<string, string> = {
   'fof-anti-spam.content-filter.monitor_post_count': 'content-filter',
   'fof-anti-spam.content-filter.monitor_hours_old': 'content-filter',
   'fof-anti-spam.content-filter.monitor_dormant_days': 'content-filter',
+  'fof-anti-spam.content-filter.monitor_after_password_change': 'content-filter',
   'fof-anti-spam.content-filter.held_email_domains': 'content-filter',
   'fof-anti-spam.content-filter.detect_phones': 'content-filter',
   'fof-anti-spam.content-filter.detect_local_phones': 'content-filter',

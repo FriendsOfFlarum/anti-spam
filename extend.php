@@ -18,7 +18,6 @@ use Flarum\Audit\Extend\Audit;
 use Flarum\Extend;
 use Flarum\Gdpr\Extend\UserData as GdprUserData;
 use Flarum\Search\Database\DatabaseSearchDriver;
-use Flarum\User\Event\EmailChanged;
 use Flarum\User\Event\Saving as UserSaving;
 use Flarum\User\User;
 use FoF\AntiSpam\Event\MarkedUserAsSpammer;
@@ -64,7 +63,8 @@ return [
         ->addFilter(Search\BlockedRegistrationSearcher::class, Search\Filter\UsernameFilter::class),
 
     (new Extend\Model(User::class))
-        ->cast('email_changed_at', 'datetime'),
+        ->cast('email_changed_at', 'datetime')
+        ->cast('password_changed_at', 'datetime'),
 
     (new Extend\Policy())
         ->modelPolicy(User::class, Access\UserPolicy::class),
@@ -118,6 +118,9 @@ return [
         ->default('fof-anti-spam.content-filter.monitor_hours_old', 24)
         // A stolen account is usually one its owner stopped using.
         ->default('fof-anti-spam.content-filter.monitor_dormant_days', ContentFilter\MonitoredUsers::DEFAULT_DORMANT_DAYS)
+        // Off by default: members change passwords for ordinary reasons far more often than
+        // thieves do, and each change would put their next posts through the filter.
+        ->default('fof-anti-spam.content-filter.monitor_after_password_change', false)
         ->default('fof-anti-spam.content-filter.detect_phones', true)
         // Opt in: without a country code, a number is harder to tell from a date or an ID.
         ->default('fof-anti-spam.content-filter.detect_local_phones', false)
@@ -155,7 +158,7 @@ return [
         ->subscribe(Listener\RecordModerationOutcomes::class)
         ->listen(UserSaving::class, Listener\CheckUsernameContent::class)
         ->listen(RegistrationWasBlocked::class, Listener\ReportBlockedRegistration::class)
-        ->listen(EmailChanged::class, Listener\RecordEmailChange::class),
+        ->subscribe(Listener\RecordCredentialChange::class),
 
     new Extend\ApiResource(Api\Resource\BlockedRegistrationResource::class),
 

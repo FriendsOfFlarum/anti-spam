@@ -312,6 +312,13 @@ export default [
       help: app.translator.trans('fof-anti-spam.admin.settings.content-filter.monitor_dormant_days_help'),
     }))
     .setting(() => ({
+      section: 'cf-user-targeting',
+      setting: 'fof-anti-spam.content-filter.monitor_after_password_change',
+      type: 'switch',
+      label: app.translator.trans('fof-anti-spam.admin.settings.content-filter.monitor_after_password_change_label'),
+      help: app.translator.trans('fof-anti-spam.admin.settings.content-filter.monitor_after_password_change_help'),
+    }))
+    .setting(() => ({
       section: 'cf-held-email-domains',
       setting: 'fof-anti-spam.content-filter.held_email_domains',
       type: 'textarea',

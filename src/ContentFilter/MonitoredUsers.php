@@ -68,9 +68,9 @@ class MonitoredUsers
             return true;
         }
 
-        // An account that clears the window is examined again only after a silence or a new email
-        // address. A thief who keeps the address on an active account, or a member who posts
-        // harmlessly until through before starting, is caught only by checking everyone.
+        // An account that clears the window is examined again only when isNew() restarts it. A
+        // member who posts harmlessly until through before starting is caught only by checking
+        // everyone, and so is a thief who changes nothing that restarts it.
         if ($this->config->get('monitor_all_users')) {
             return true;
         }
@@ -86,9 +86,10 @@ class MonitoredUsers
      * sits unused would otherwise have used the age up before it ever posts, leaving only the
      * post count, which a few quick, harmless posts clear.
      *
-     * The window starts again when an account changes its email address, or posts after
-     * monitor_dormant_days without a public post: that is how a stolen account starts, and
-     * the account it is stolen from has long since cleared the window.
+     * The window starts again when an account changes its email address (or its password, when
+     * monitor_after_password_change is on), or posts after monitor_dormant_days without a
+     * public post: that is how a stolen account starts, and the account it is stolen from has
+     * long since cleared the window.
      */
     public function isNew(User $user): bool
     {
@@ -123,20 +124,26 @@ class MonitoredUsers
         self::$restarted ??= new \WeakMap();
 
         if (! self::$restarted->offsetExists($user)) {
-            self::$restarted[$user] = $this->changedEmailRecently($user) || $this->returnedRecently($user);
+            $changes = array_filter([
+                $user->email_changed_at,
+                $this->config->get('monitor_after_password_change') ? $user->password_changed_at : null,
+            ]);
+
+            // The window from a later change lies inside the one from an earlier change.
+            self::$restarted[$user] = ($changes && $this->insideWindowSince($user, max($changes)))
+                || $this->returnedRecently($user);
         }
 
         return self::$restarted[$user];
     }
 
     /**
-     * Whether the account is inside the window counted from its email change: its posts since,
-     * and the hours since its first post after it, so waiting before posting gains nothing.
+     * Whether the account is inside the window counted from a change to its email address or
+     * password: its posts since, and the hours since its first post after it, so waiting before
+     * posting gains nothing.
      */
-    protected function changedEmailRecently(User $user): bool
+    protected function insideWindowSince(User $user, ?Carbon $changedAt): bool
     {
-        $changedAt = $user->email_changed_at;
-
         if (! $changedAt) {
             return false;
         }

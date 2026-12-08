@@ -21,11 +21,7 @@ use PHPUnit\Framework\Attributes\Test;
 /**
  * Monitoring every post, not just those from new accounts.
  *
- * The default window — a user's first few posts, or their first day — restarts only after a
- * long silence or an email change. That misses accounts that have already earned the
- * exemption and keep posting: a member whose credentials are stolen and whose address the thief
- * leaves alone, an account that waits out the thresholds before starting, or a member who
- * simply turns.
+ * Established members are checked too, without removing the staff exemption.
  *
  * Administrators and anyone who can hide discussions stay exempt in both modes.
  */

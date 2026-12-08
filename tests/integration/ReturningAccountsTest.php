@@ -17,13 +17,14 @@ use Flarum\Post\Post;
 use Flarum\Testing\integration\TestCase;
 use Flarum\User\Command\ConfirmEmail;
 use Flarum\User\EmailToken;
+use Flarum\User\PasswordToken;
 use Flarum\User\User;
 use Illuminate\Contracts\Bus\Dispatcher;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
- * An established account that starts again: back after a long silence, or with a new email
- * address. That is how a stolen account starts posting, so the window applies again from there.
+ * An established account that starts again: that is how a stolen account starts posting, so the
+ * window applies again from there.
  */
 class ReturningAccountsTest extends TestCase
 {
@@ -71,6 +72,13 @@ class ReturningAccountsTest extends TestCase
     private function postedRegularly(): void
     {
         $this->postedAt(Carbon::now()->subYears(8), ...array_map(fn (int $months) => Carbon::now()->subMonths($months), range(12, 1)));
+    }
+
+    private function passwordChangedAt(Carbon $time): void
+    {
+        $this->app();
+
+        User::query()->whereKey(3)->update(['password_changed_at' => $time]);
     }
 
     private function emailChangedAt(Carbon $time): void
@@ -269,6 +277,87 @@ class ReturningAccountsTest extends TestCase
         $this->assertEquals(200, $response->getStatusCode(), (string) $response->getBody());
 
         $changedAt = User::findOrFail(3)->email_changed_at;
+        $this->assertNotNull($changedAt);
+        $this->assertLessThan(60, Carbon::parse($changedAt)->diffInSeconds(Carbon::now(), true));
+    }
+
+    #[Test]
+    public function a_password_change_does_not_restart_the_window_by_default()
+    {
+        $this->postedRegularly();
+        $this->passwordChangedAt(Carbon::now()->subHours(2));
+
+        $this->assertTrue((bool) $this->reply()->is_approved);
+    }
+
+    #[Test]
+    public function a_password_change_restarts_the_window_when_turned_on()
+    {
+        // A thief who resets the password through the owner's mailbox keeps the address.
+        $this->setting('fof-anti-spam.content-filter.monitor_after_password_change', true);
+        $this->postedRegularly();
+        $this->passwordChangedAt(Carbon::now()->subHours(2));
+
+        $this->assertFalse((bool) $this->reply()->is_approved);
+    }
+
+    #[Test]
+    public function the_posts_after_a_password_change_count_as_a_new_members_first_ones()
+    {
+        $this->setting('fof-anti-spam.content-filter.monitor_after_password_change', true);
+        $this->postedRegularly();
+        $this->postedAt(...array_map(fn (int $hours) => Carbon::now()->subHours($hours), [60, 58, 56, 54, 52]));
+        $this->passwordChangedAt(Carbon::now()->subDays(3));
+
+        $this->assertFalse((bool) $this->reply()->is_approved);
+    }
+
+    #[Test]
+    public function a_password_change_long_ago_does_not_restart_the_window()
+    {
+        $this->setting('fof-anti-spam.content-filter.monitor_after_password_change', true);
+        $this->postedAt(Carbon::now()->subYears(8), ...array_map(fn (int $days) => Carbon::now()->subDays($days), [60, 50, 40, 30, 20, 10]));
+        $this->passwordChangedAt(Carbon::now()->subDays(70));
+
+        $this->assertTrue((bool) $this->reply()->is_approved);
+    }
+
+    #[Test]
+    public function a_password_reset_through_the_mailbox_holds_the_next_post_when_turned_on()
+    {
+        $this->setting('fof-anti-spam.content-filter.monitor_after_password_change', true);
+        $this->postedRegularly();
+        $this->app();
+        $token = PasswordToken::generate(3);
+        $token->save();
+
+        $response = $this->send($this->requestWithCsrfToken(
+            $this->request('POST', '/reset')->withParsedBody([
+                'passwordToken' => $token->token,
+                'password' => 'a-new-password',
+                'password_confirmation' => 'a-new-password',
+            ])
+        ));
+
+        $this->assertEquals(302, $response->getStatusCode());
+        $this->assertNotNull(User::findOrFail(3)->password_changed_at);
+        $this->assertSame('member@machine.local', User::findOrFail(3)->email);
+        $this->assertFalse((bool) $this->reply()->is_approved);
+    }
+
+    #[Test]
+    public function a_password_change_is_recorded()
+    {
+        $response = $this->send(
+            $this->request('PATCH', '/api/users/3', [
+                'authenticatedAs' => 1,
+                'json' => ['data' => ['type' => 'users', 'id' => '3', 'attributes' => ['password' => 'a-new-password']]],
+            ])
+        );
+
+        $this->assertEquals(200, $response->getStatusCode(), (string) $response->getBody());
+
+        $changedAt = User::findOrFail(3)->password_changed_at;
         $this->assertNotNull($changedAt);
         $this->assertLessThan(60, Carbon::parse($changedAt)->diffInSeconds(Carbon::now(), true));
     }
