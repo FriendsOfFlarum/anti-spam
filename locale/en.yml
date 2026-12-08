@@ -28,6 +28,10 @@ fof-anti-spam:
         registration_throttle_label: Seconds between registrations from one address
         registration_throttle_help: Flarum limits how often somebody can post, but not how often they can create accounts. 0 disables this. Bear in mind that offices, schools and mobile networks share one address between many people.
 
+        retention_heading: Record Keeping
+        retention_label: Delete blocked registrations after (days)
+        retention_help: Blocked attempts older than this are deleted once a day, which needs Flarum's scheduler running. 0 keeps them all. Deleted attempts no longer count towards the dashboard's totals, chart and breakdowns. Below 14 days the dashboard's comparison with the week before is skewed, as part or all of that week has already been deleted.
+
       content-filter:
         heading: Content Filter
         introduction: Automatically detect and flag spam content from new users. This system monitors posts and discussions from new accounts for common spam indicators like phone numbers, email addresses, and suspicious URLs.

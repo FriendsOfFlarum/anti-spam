@@ -25,6 +25,7 @@ export default [
     // Sign-ups
     .section(() => ({ id: 'honeypot', tab: 'sign-ups', label: app.translator.trans('fof-anti-spam.admin.settings.sign_ups.honeypot_heading') }))
     .section(() => ({ id: 'throttle', tab: 'sign-ups', label: app.translator.trans('fof-anti-spam.admin.settings.sign_ups.throttle_heading') }))
+    .section(() => ({ id: 'retention', tab: 'sign-ups', label: app.translator.trans('fof-anti-spam.admin.settings.sign_ups.retention_heading') }))
     .setting(() => ({
       section: 'honeypot',
       setting: 'fof-anti-spam.honeypot.enabled',
@@ -54,6 +55,16 @@ export default [
       min: 0,
       label: app.translator.trans('fof-anti-spam.admin.settings.sign_ups.registration_throttle_label'),
       help: app.translator.trans('fof-anti-spam.admin.settings.sign_ups.registration_throttle_help'),
+    }))
+    .setting(() => ({
+      section: 'retention',
+      setting: 'fof-anti-spam.blockedRegistrationRetentionDays',
+      type: 'number',
+      min: 0,
+      max: 36500,
+      step: 1,
+      label: app.translator.trans('fof-anti-spam.admin.settings.sign_ups.retention_label'),
+      help: app.translator.trans('fof-anti-spam.admin.settings.sign_ups.retention_help'),
     }))
 
     // StopForumSpam

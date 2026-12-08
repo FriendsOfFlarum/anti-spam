@@ -92,6 +92,8 @@ return [
         ->default('fof-anti-spam.blockedAsns', '')
         // 0 means no limit, which is the behaviour that shipped.
         ->default('fof-anti-spam.maxListingAgeDays', 0)
+        // Deleting records is opt in.
+        ->default('fof-anti-spam.blockedRegistrationRetentionDays', 0)
         // The honeypot is opt in: turning it on changes who can sign up.
         ->default('fof-anti-spam.honeypot.enabled', false)
         ->default('fof-anti-spam.honeypot.strict', false)
@@ -166,6 +168,10 @@ return [
         ->command(Console\SettleHeldPostsCommand::class)
         ->schedule(Console\SettleHeldPostsCommand::class, function (ScheduledEvent $event): void {
             $event->everyFiveMinutes();
+        })
+        ->command(Console\PruneBlockedRegistrationsCommand::class)
+        ->schedule(Console\PruneBlockedRegistrationsCommand::class, function (ScheduledEvent $event): void {
+            $event->daily();
         }),
 
     (new Extend\Conditional())

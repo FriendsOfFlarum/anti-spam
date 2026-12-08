@@ -52,6 +52,7 @@ class SettingsDefaultsTest extends TestCase
             'fof-anti-spam.blockTorExitNodes',
             'fof-anti-spam.blockedAsns',
             'fof-anti-spam.maxListingAgeDays',
+            'fof-anti-spam.blockedRegistrationRetentionDays',
             'fof-anti-spam.registrationThrottleSeconds',
             'fof-anti-spam.reportToStopForumSpam',
             'fof-anti-spam.report_blocked_registrations',

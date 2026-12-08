@@ -19,12 +19,13 @@ const extension = (id: string) => ({
 
 const enabled = ['fof-anti-spam', 'flarum-flags', 'flarum-approval', 'flarum-tags'];
 
-/** The tab each setting is on: for those from before 2.1, where the tab-per-route page's own search index had it. */
+/** The tab each setting is on. */
 const tabOfSetting: Record<string, string> = {
   'fof-anti-spam.honeypot.enabled': 'sign-ups',
   'fof-anti-spam.honeypot.minSeconds': 'sign-ups',
   'fof-anti-spam.honeypot.strict': 'sign-ups',
   'fof-anti-spam.registrationThrottleSeconds': 'sign-ups',
+  'fof-anti-spam.blockedRegistrationRetentionDays': 'sign-ups',
   'fof-anti-spam.sfs-lookup': 'stopforumspam',
   'fof-anti-spam.regionalEndpoint': 'stopforumspam',
   'fof-anti-spam.username': 'stopforumspam',
