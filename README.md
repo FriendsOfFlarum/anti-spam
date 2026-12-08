@@ -193,6 +193,16 @@ stale; exclude the forum's pages from such caching before turning strict mode on
 It will not stop bots written for Flarum that render the page and wait, or people paid to sign up;
 StopForumSpam and the content filter are there for those.
 
+### Blocked Registration Retention
+
+Every blocked attempt is kept by default. To stop the list growing without end, set **Delete
+blocked registrations after (days)** on the Sign-ups tab. Older attempts are then deleted once a
+day by the scheduled `fof:anti-spam:prune-blocked-registrations` command, which needs Flarum's
+scheduler running (a cron job that runs `php flarum schedule:run` every minute); it can also be run
+by hand. Deleted attempts no longer count towards the dashboard's totals, chart and breakdowns.
+Below 14 days the dashboard's comparison with the week before is skewed, as part or all of that week
+has already been deleted.
+
 ## Configuration
 
 ### Basic Setup (Admin UI)
