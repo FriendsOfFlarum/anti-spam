@@ -115,13 +115,10 @@ export default class BlockedRegistrationsWidget extends DashboardWidget {
         <div className="SpamDefenceWidget-labels">
           <div className="SpamDefenceWidget-label">{app.translator.trans(`${PREFIX}.total_label`)}</div>
         </div>
-
-        <div className="SpamDefenceWidget-entityList">
-          {this.measure(`${PREFIX}.registrations_blocked`, stats?.registrationsBlocked)}
-          {stats?.usersMarkedAsSpammers && this.measure(`${PREFIX}.users_marked`, stats.usersMarkedAsSpammers)}
-          {stats?.postsFlagged && this.measure(`${PREFIX}.posts_flagged`, stats.postsFlagged)}
-          {this.awaitingReview()}
-        </div>
+        {this.measure(`${PREFIX}.registrations_blocked`, stats?.registrationsBlocked)}
+        {stats?.usersMarkedAsSpammers && this.measure(`${PREFIX}.users_marked`, stats.usersMarkedAsSpammers)}
+        {stats?.postsFlagged && this.measure(`${PREFIX}.posts_flagged`, stats.postsFlagged)}
+        {this.awaitingReview()}
       </div>,
       this.postsCaught(),
       this.topReason(),
