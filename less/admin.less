@@ -260,8 +260,7 @@
   // falling back to alphabetical — so the widget rendered correctly on some forums and not
   // others. Owning the names and the rules removes the dependency entirely.
   //
-  // Borrowing that extension's stylesheet looked reasonable — the markup is deliberately the
-  // same shape so the two widgets sit together — but it left the layout dependent on another
+  // Borrowing that extension's stylesheet left the layout dependent on another
   // extension's CSS being loaded first. Asset order is a topological sort over declared
   // dependencies, falling back to alphabetical, so it happened to work on some forums and not
   // others. Declaring the optional dependency fixes the order; defining the rules here means
@@ -284,44 +283,45 @@
     }
   }
 
+  // Shared rows keep headings, totals and weekly lines level when a heading wraps or a figure has no weekly line.
   .SpamDefenceWidget-entities {
-    display: flex;
-    align-items: flex-end;
+    display: grid;
+    grid-template-rows: repeat(3, auto);
+    grid-auto-flow: column;
+    grid-auto-columns: auto;
+    justify-content: start;
+    column-gap: 10px;
     margin: 0 20px;
-
-    & > :not(:last-child) {
-      margin-inline-end: 10px;
-    }
+    overflow-x: auto;
   }
 
-  .SpamDefenceWidget-labels {
-    padding-bottom: 15px;
+  .SpamDefenceWidget-labels,
+  .SpamDefenceWidget-entity {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
     min-width: 130px;
+    padding: 15px 0;
+  }
+
+  // Pinned so "Total" stays in view when the figures scroll sideways.
+  .SpamDefenceWidget-labels {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    background: var(--control-bg);
     font-size: 12px;
     font-weight: bold;
     color: var(--muted-color);
   }
 
   .SpamDefenceWidget-label {
-    padding-top: 8px;
-    height: 35px;
-  }
-
-  .SpamDefenceWidget-entityList {
-    display: flex;
-    align-items: flex-end;
-    flex: 1;
-    min-width: 0;
-    overflow: auto;
-
-    & > :not(:last-child) {
-      margin-inline-end: 10px;
-    }
+    grid-row: 2;
+    align-self: center;
   }
 
   .SpamDefenceWidget-entity {
-    min-width: 130px;
-    padding: 15px 20px;
+    padding-inline: 20px;
     color: var(--text-color);
     font-size: 20px;
   }
@@ -368,18 +368,17 @@
       display: none;
     }
 
-    .SpamDefenceWidget-entityList {
-      display: grid;
+    .SpamDefenceWidget-entities {
+      grid-template-rows: none;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
+      grid-auto-flow: row;
+      row-gap: 10px;
       overflow: visible;
-
-      & > :not(:last-child) {
-        margin-inline-end: 0;
-      }
     }
 
     .SpamDefenceWidget-entity {
+      // A subgrid inherits the parent's row gap; this keeps it between figures, not inside one.
+      row-gap: 0;
       min-width: 0;
       padding: 10px 0;
     }
