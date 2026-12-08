@@ -55,10 +55,64 @@
           gap: 10px;
         }
 
-        // Three columns leave the values only a few pixels on a phone, so stack each label over its value.
+        .BlockedRegistrations-summary {
+          display: none;
+        }
+
+        // Three columns leave the values a few pixels on a phone, and a page of twenty whole entries runs to many screens.
         @media @phone {
           grid-template-columns: minmax(0, 1fr);
           gap: 2px;
+
+          .BlockedRegistrations-summary {
+            grid-column: 1;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            width: 100%;
+            min-height: 44px;
+            padding: 0;
+            border: 0;
+            background: none;
+            color: inherit;
+            text-align: start;
+            cursor: pointer;
+          }
+
+          .BlockedRegistrations-summaryText {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+          }
+
+          .BlockedRegistrations-summaryEmail {
+            font-weight: bold;
+            overflow-wrap: anywhere;
+          }
+
+          .BlockedRegistrations-summaryWhen {
+            color: var(--muted-color);
+            font-size: 12px;
+          }
+
+          .BlockedRegistrations-summaryReasons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+          }
+
+          .BlockedRegistrations-summaryIcon {
+            color: var(--muted-color);
+          }
+
+          &:not(.BlockedRegistrations--item--expanded) {
+            .BlockedRegistrations-item--details,
+            .BlockedRegistrations-item--actions {
+              display: none;
+            }
+          }
 
           .BlockedRegistrations-item--details {
             .BlockedRegistrations-label,
@@ -79,12 +133,8 @@
           .BlockedRegistrations-item--actions {
             grid-column: 1;
             grid-row: auto;
-            justify-self: stretch;
+            justify-self: start;
             margin-top: 10px;
-
-            .Button {
-              flex: 1;
-            }
           }
         }
 
@@ -292,6 +342,10 @@
     font-weight: bold;
   }
 
+  .SpamDefenceWidget-totalLabel {
+    display: none;
+  }
+
   .SpamDefenceWidget-period {
     font-size: 12px;
     color: var(--muted-color);
@@ -305,6 +359,37 @@
 
     .icon {
       font-size: 9px;
+    }
+  }
+
+  // A phone has no room for the labels column beside the figures, so the totals carry their own label.
+  @media @phone {
+    .SpamDefenceWidget-labels {
+      display: none;
+    }
+
+    .SpamDefenceWidget-entityList {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      overflow: visible;
+
+      & > :not(:last-child) {
+        margin-inline-end: 0;
+      }
+    }
+
+    .SpamDefenceWidget-entity {
+      min-width: 0;
+      padding: 10px 0;
+    }
+
+    .SpamDefenceWidget-totalLabel {
+      display: inline;
+      margin-inline-start: 6px;
+      font-size: 12px;
+      font-weight: normal;
+      color: var(--muted-color);
     }
   }
 
@@ -356,8 +441,10 @@
       max-width: 30em;
       color: var(--muted-color);
 
+      // The panel is --control-bg, which is also core's field background, so the field would not show against it.
       .FormControl {
         width: 100%;
+        background-color: var(--body-bg);
       }
 
       .Search-clear {
@@ -439,9 +526,9 @@
     .BlockedRegistrationSearch-filter {
       height: auto;
       padding: 3px 10px;
-      border: 1px solid var(--control-bg);
+      border: 1px solid var(--muted-more-color);
       border-radius: 20px;
-      background: var(--control-bg);
+      background: var(--body-bg);
       color: var(--text-color);
       line-height: 1.4;
 
@@ -458,7 +545,7 @@
 
       &:hover {
         border-color: var(--link-color);
-        background: var(--control-bg);
+        background: var(--body-bg);
         color: var(--link-color);
 
         .Button-icon {
@@ -471,6 +558,11 @@
         color: inherit;
         padding: 0;
         font-size: 95%;
+      }
+
+      @media @phone {
+        min-height: 36px;
+        padding: 6px 12px;
       }
     }
 

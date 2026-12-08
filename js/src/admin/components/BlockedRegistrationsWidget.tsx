@@ -109,7 +109,7 @@ export default class BlockedRegistrationsWidget extends DashboardWidget {
   private figures(): Mithril.Children {
     const stats = this.lifetime;
 
-    // A labels column, then a row of figures: the conventional shape for a dashboard widget.
+    // A labels column, then a row of figures: the conventional shape for a dashboard widget. Phones drop the column.
     return [
       <div className="SpamDefenceWidget-entities">
         <div className="SpamDefenceWidget-labels">
@@ -174,6 +174,8 @@ export default class BlockedRegistrationsWidget extends DashboardWidget {
 
         <div className="SpamDefenceWidget-total" title={String(total)}>
           {this.loading ? <LoadingIndicator display="inline" /> : abbreviateNumber(total)}
+          {/* Stands in for the labels column, which phones hide. */}
+          {!this.loading && <span className="SpamDefenceWidget-totalLabel">{app.translator.trans(`${PREFIX}.total_label`)}</span>}
         </div>
 
         {!this.loading && (

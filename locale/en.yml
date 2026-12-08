@@ -258,6 +258,7 @@ fof-anti-spam:
       sfs-data: StopForumSpam Data
       reasons: Recorded block reasons
       delete_entry: Delete entry
+      delete_confirmation: Delete this record of a blocked registration? This cannot be undone.
       total: "{count, plural, one {# blocked registration} other {# blocked registrations}}"
 
       filters:

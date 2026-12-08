@@ -6,12 +6,17 @@ import LoadingIndicator from 'flarum/common/components/LoadingIndicator';
 import IPAddress from 'flarum/common/components/IPAddress';
 import Pagination from 'flarum/common/components/Pagination';
 import fullTime from 'flarum/common/helpers/fullTime';
+import humanTime from 'flarum/common/helpers/humanTime';
+import Icon from 'flarum/common/components/Icon';
+import classList from 'flarum/common/utils/classList';
 import ItemList from 'flarum/common/utils/ItemList';
 import type Mithril from 'mithril';
 import BlockedRegistration from '../../common/models/BlockedRegistration';
 import BlockedRegistrationSearch from './BlockedRegistrationSearch';
 import BlockEvidenceSummary from './BlockEvidenceSummary';
 import parseBlockedRegistrationQuery from '../utils/parseBlockedRegistrationQuery';
+import blockEvidence from '../utils/blockEvidence';
+import RequestError from 'flarum/common/utils/RequestError';
 
 export interface IBlockedRegistrationListAttrs extends ComponentAttrs {}
 
@@ -30,6 +35,16 @@ export default class BlockedRegistrationList extends Component<IBlockedRegistrat
 
   /** Total with no filters applied, to tell "nothing recorded" from "nothing matched". */
   totalUnfiltered: number = 0;
+
+  expanded: Set<string> = new Set();
+
+  deleting: Set<string> = new Set();
+
+  /** The page most recently asked for, which `currentPage` only becomes once it has loaded. */
+  requestedPage: number = 1;
+
+  /** Bumped per load, so a response that a newer load has overtaken is dropped. */
+  loadSeq: number = 0;
 
   oninit(vnode: Mithril.Vnode<IBlockedRegistrationListAttrs, this>) {
     super.oninit(vnode);
@@ -71,9 +86,17 @@ export default class BlockedRegistrationList extends Component<IBlockedRegistrat
             <div>
               <div className="BlockedRegistrations--list">
                 {this.blockedRegistrations.map((blockedRegistration) => {
+                  const expanded = this.expanded.has(blockedRegistration.id()!);
+
                   return (
-                    <div className="BlockedRegistrations--item">
-                      <div className="BlockedRegistrations-item--details">{this.detailItems(blockedRegistration).toArray()}</div>
+                    <div
+                      key={blockedRegistration.id()}
+                      className={classList('BlockedRegistrations--item', { 'BlockedRegistrations--item--expanded': expanded })}
+                    >
+                      {this.summary(blockedRegistration, expanded)}
+                      <div className="BlockedRegistrations-item--details" id={this.detailsId(blockedRegistration)}>
+                        {this.detailItems(blockedRegistration).toArray()}
+                      </div>
                       <div className="BlockedRegistrations-item--actions">{this.actionItems(blockedRegistration).toArray()}</div>
                     </div>
                   );
@@ -90,9 +113,18 @@ export default class BlockedRegistrationList extends Component<IBlockedRegistrat
     );
   }
 
-  async loadData(page: number = 1) {
-    this.blockedLoading = true;
-    m.redraw();
+  /**
+   * @param background Keep the current entries on screen while loading, and if loading fails.
+   */
+  async loadData(page: number = 1, background: boolean = false) {
+    const seq = ++this.loadSeq;
+
+    this.requestedPage = page;
+
+    if (!background) {
+      this.blockedLoading = true;
+      m.redraw();
+    }
 
     try {
       const response = await app.store.find<BlockedRegistration[]>('blocked-registrations', {
@@ -102,6 +134,8 @@ export default class BlockedRegistrationList extends Component<IBlockedRegistrat
           limit: BlockedRegistrationList.ITEMS_PER_PAGE,
         },
       });
+
+      if (seq !== this.loadSeq) return;
 
       this.blockedRegistrations = response;
 
@@ -113,9 +147,14 @@ export default class BlockedRegistrationList extends Component<IBlockedRegistrat
         this.totalUnfiltered = this.total;
       }
     } catch (error) {
+      if (seq !== this.loadSeq) return;
+
       console.error(error);
-      this.blockedRegistrations = [];
-      this.total = 0;
+
+      if (!background) {
+        this.blockedRegistrations = [];
+        this.total = 0;
+      }
     }
 
     this.blockedLoading = false;
@@ -148,6 +187,111 @@ export default class BlockedRegistrationList extends Component<IBlockedRegistrat
         onChange={(page: number) => this.loadData(page)}
       />
     );
+  }
+
+  detailsId(blockedRegistration: BlockedRegistration): string {
+    return `BlockedRegistration-${blockedRegistration.id()}`;
+  }
+
+  /** Hidden by the stylesheet on wider screens. */
+  summary(blockedRegistration: BlockedRegistration, expanded: boolean): Mithril.Children {
+    const id = blockedRegistration.id()!;
+    const attemptedAt = blockedRegistration.attemptedAt();
+    const reasons = blockEvidence(blockedRegistration).reasons ?? [];
+
+    return (
+      <button
+        type="button"
+        className="BlockedRegistrations-summary"
+        aria-expanded={expanded ? 'true' : 'false'}
+        aria-controls={this.detailsId(blockedRegistration)}
+        onclick={() => {
+          if (expanded) this.expanded.delete(id);
+          else this.expanded.add(id);
+        }}
+      >
+        <span className="BlockedRegistrations-summaryText">
+          <span className="BlockedRegistrations-summaryEmail">{this.identifier(blockedRegistration)}</span>
+          <span className="BlockedRegistrations-summaryWhen">{attemptedAt ? humanTime(attemptedAt) : <em>&mdash;</em>}</span>
+          {reasons.length > 0 && (
+            <span className="BlockedRegistrations-summaryReasons">
+              {reasons.map((reason) => (
+                <span className="BlockEvidence-reason">
+                  {app.translator.trans(`fof-anti-spam.admin.blocked_registrations.evidence.rule.${reason}`)}
+                </span>
+              ))}
+            </span>
+          )}
+        </span>
+        <Icon name={expanded ? 'fas fa-chevron-up' : 'fas fa-chevron-down'} className="BlockedRegistrations-summaryIcon" />
+      </button>
+    );
+  }
+
+  identifier(blockedRegistration: BlockedRegistration): string {
+    // How the backend stores a field the attempt did not send (BlockedRegistration::MISSING).
+    const missing = 'unknown';
+
+    return (
+      [blockedRegistration.email(), blockedRegistration.username(), blockedRegistration.ip()].find((value) => value && value !== missing) ?? missing
+    );
+  }
+
+  async deleteEntry(blockedRegistration: BlockedRegistration) {
+    const confirmed = await app.confirm({
+      message: app.translator.trans('fof-anti-spam.admin.blocked_registrations.delete_confirmation'),
+      confirmText: app.translator.trans('fof-anti-spam.admin.blocked_registrations.delete_entry'),
+      danger: true,
+    });
+
+    if (!confirmed) return;
+
+    const id = blockedRegistration.id()!;
+    const seqAtStart = this.loadSeq;
+
+    this.deleting.add(id);
+    m.redraw();
+
+    try {
+      // Someone else deleting it first is no error to this admin, so 404 gets no alert.
+      await blockedRegistration.delete({}, { errorHandler: (error: RequestError) => (error.status === 404 ? undefined : false) });
+    } catch (error) {
+      if (!(error instanceof RequestError && error.status === 404)) {
+        this.deleting.delete(id);
+        m.redraw();
+
+        if (!(error instanceof RequestError)) throw error;
+
+        return;
+      }
+
+      blockedRegistration.exists = false;
+      app.store.remove(blockedRegistration);
+    }
+
+    this.deleting.delete(id);
+    this.expanded.delete(id);
+
+    // A list reloaded while the request ran no longer holds the entry, and has the server's counts.
+    if (this.blockedRegistrations?.some((b) => b.id() === id)) {
+      this.blockedRegistrations = this.blockedRegistrations.filter((b) => b.id() !== id);
+      this.total = Math.max(0, this.total - 1);
+      this.totalUnfiltered = Math.max(0, this.totalUnfiltered - 1);
+    }
+
+    const remaining = this.blockedRegistrations?.length ?? 0;
+    const shown = (this.currentPage - 1) * BlockedRegistrationList.ITEMS_PER_PAGE + remaining;
+    // Later entries move up a place, and a load started meanwhile may have read the table before the delete.
+    const stale = this.total > shown || (remaining === 0 && this.total > 0) || this.loadSeq !== seqAtStart;
+
+    if (stale) {
+      const lastPage = Math.max(1, Math.ceil(this.total / BlockedRegistrationList.ITEMS_PER_PAGE));
+
+      // In the background, so the entries the admin is scrolled among stay put.
+      this.loadData(Math.min(this.requestedPage, lastPage), remaining > 0);
+    }
+
+    m.redraw();
   }
 
   detailItems(blockedRegistration: BlockedRegistration): ItemList<Mithril.Children> {
@@ -247,11 +391,8 @@ export default class BlockedRegistrationList extends Component<IBlockedRegistrat
       <Button
         className="Button Button--danger"
         icon="fas fa-trash"
-        onclick={() => {
-          blockedRegistration.delete();
-          this.blockedRegistrations = this.blockedRegistrations?.filter((b) => b.id() !== blockedRegistration.id());
-          m.redraw();
-        }}
+        loading={this.deleting.has(blockedRegistration.id()!)}
+        onclick={() => this.deleteEntry(blockedRegistration)}
       >
         {app.translator.trans('fof-anti-spam.admin.blocked_registrations.delete_entry')}
       </Button>
