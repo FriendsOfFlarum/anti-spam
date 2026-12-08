@@ -77,6 +77,12 @@ exempt, and so are users past the monitoring window unless **Monitor all users**
 - Select either "delete" or "suspend" for users
 - Select "delete", "hide" or "move to tag" for spam discussions
 - Select either "delete" or "hide" for spam replies
+- Deleting needs the same permission as deleting through Flarum itself: **Delete discussions
+  forever** and **Delete posts forever**, globally or in the tags the content is in, and for the
+  account core's `user.delete`, which only administrators have unless an extension grants it.
+  Marking someone as a spammer only needs **Mark user as spammer**: a moderator without a delete
+  permission is not offered that option, a default set to delete is not applied for them, and
+  content they may not delete or cannot see is hidden instead
 - Clears the user's bio when `fof/user-bio` is enabled
 - Deletes the user's `fof/masquerade` answers
 - Removes the user's avatar — often the payload itself, and left behind on every hidden post

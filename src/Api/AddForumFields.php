@@ -14,6 +14,7 @@ namespace FoF\AntiSpam\Api;
 use Flarum\Api\Context;
 use Flarum\Api\Schema;
 use Flarum\Settings\SettingsRepositoryInterface;
+use FoF\AntiSpam\Access\DeletePermissions;
 use FoF\AntiSpam\ContentFilter\FlagAccount;
 use FoF\AntiSpam\Honeypot;
 use FoF\AntiSpam\Search\BlockedRegistrationGambits;
@@ -25,7 +26,8 @@ class AddForumFields
         protected SettingsRepositoryInterface $settings,
         protected StopForumSpam $stopForumSpam,
         protected FlagAccount $flagAccount,
-        protected Honeypot $honeypot
+        protected Honeypot $honeypot,
+        protected DeletePermissions $deletePermissions
     ) {
     }
 
@@ -83,6 +85,11 @@ class AddForumFields
                             'deleteDiscussions' => (bool) $this->settings->get('fof-anti-spam.actions.deleteDiscussions'),
                             'spamQuarantine' => ($quarantine === null || $quarantine === '[]') ? false : $quarantine,
                             'reportToSfs' => (bool) $this->settings->get('fof-anti-spam.reportToStopForumSpam'),
+                        ],
+                        // Deleting the account is the user's own canDelete attribute.
+                        'can' => [
+                            'deleteDiscussions' => $this->deletePermissions->discussions($context->getActor()),
+                            'deletePosts' => $this->deletePermissions->posts($context->getActor()),
                         ],
                         'stopforumspam' => [
                             // Reporting needs an API key; checking never did. They are reported

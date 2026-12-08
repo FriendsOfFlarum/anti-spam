@@ -20,6 +20,10 @@ interface AntiSpamData {
     spamQuarantine: false | string;
     reportToSfs: boolean;
   };
+  can: {
+    deleteDiscussions: boolean;
+    deletePosts: boolean;
+  };
   stopforumspam?: {
     canReport?: boolean;
     enabled?: boolean;
@@ -33,6 +37,9 @@ export default class HandleSpammerModal extends FormModal<HandleSpammerModalAttr
   hardDeletePosts!: Stream<boolean>;
   moveDiscussionsToQuarantine!: Stream<boolean>;
   reportToSfs!: Stream<boolean>;
+  canDeleteUser!: boolean;
+  canDeleteDiscussions!: boolean;
+  canDeletePosts!: boolean;
 
   oninit(vnode: Mithril.Vnode<HandleSpammerModalAttrs>) {
     super.oninit(vnode);
@@ -41,9 +48,15 @@ export default class HandleSpammerModal extends FormModal<HandleSpammerModalAttr
 
     const antiSpamData = app.forum.attribute<AntiSpamData>('fof-anti-spam');
     const defaultActions = antiSpamData['default-options'];
-    this.hardDeleteUser = Stream(defaultActions.deleteUser);
-    this.hardDeleteDiscussions = Stream(defaultActions.deleteDiscussions);
-    this.hardDeletePosts = Stream(defaultActions.deletePosts);
+
+    // A deletion sent without the permission for it refuses the whole block.
+    this.canDeleteUser = !!this.user.canDelete();
+    this.canDeleteDiscussions = antiSpamData.can.deleteDiscussions;
+    this.canDeletePosts = antiSpamData.can.deletePosts;
+
+    this.hardDeleteUser = Stream(this.canDeleteUser && defaultActions.deleteUser);
+    this.hardDeleteDiscussions = Stream(this.canDeleteDiscussions && defaultActions.deleteDiscussions);
+    this.hardDeletePosts = Stream(this.canDeletePosts && defaultActions.deletePosts);
     this.moveDiscussionsToQuarantine = Stream(!!defaultActions.spamQuarantine);
     this.reportToSfs = Stream(defaultActions.reportToSfs);
   }
@@ -68,19 +81,23 @@ export default class HandleSpammerModal extends FormModal<HandleSpammerModalAttr
     return (
       <div className="Modal-body">
         <Form description={app.translator.trans('fof-anti-spam.forum.spammer_modal.intro')}>
-          <FormGroup
-            type="bool"
-            stream={this.hardDeleteDiscussions}
-            label={app.translator.trans('fof-anti-spam.forum.spammer_modal.hard_delete_discussions_label')}
-            help={app.translator.trans('fof-anti-spam.forum.spammer_modal.hard_delete_discussions_help')}
-          />
-          <FormGroup
-            type="bool"
-            stream={this.hardDeletePosts}
-            label={app.translator.trans('fof-anti-spam.forum.spammer_modal.hard_delete_posts_label')}
-            help={app.translator.trans('fof-anti-spam.forum.spammer_modal.hard_delete_posts_help')}
-          />
-          {tagsEnabled && !this.hardDeleteDiscussions() && (
+          {this.canDeleteDiscussions && (
+            <FormGroup
+              type="bool"
+              stream={this.hardDeleteDiscussions}
+              label={app.translator.trans('fof-anti-spam.forum.spammer_modal.hard_delete_discussions_label')}
+              help={app.translator.trans('fof-anti-spam.forum.spammer_modal.hard_delete_discussions_help')}
+            />
+          )}
+          {this.canDeletePosts && (
+            <FormGroup
+              type="bool"
+              stream={this.hardDeletePosts}
+              label={app.translator.trans('fof-anti-spam.forum.spammer_modal.hard_delete_posts_label')}
+              help={app.translator.trans('fof-anti-spam.forum.spammer_modal.hard_delete_posts_help')}
+            />
+          )}
+          {tagsEnabled && (
             <FormGroup
               type="bool"
               stream={this.moveDiscussionsToQuarantine}
@@ -88,12 +105,14 @@ export default class HandleSpammerModal extends FormModal<HandleSpammerModalAttr
               help={app.translator.trans('fof-anti-spam.forum.spammer_modal.move_discussions_tag_help')}
             />
           )}
-          <FormGroup
-            type="bool"
-            stream={this.hardDeleteUser}
-            label={app.translator.trans('fof-anti-spam.forum.spammer_modal.hard_delete_user_label')}
-            help={app.translator.trans('fof-anti-spam.forum.spammer_modal.hard_delete_user_help')}
-          />
+          {this.canDeleteUser && (
+            <FormGroup
+              type="bool"
+              stream={this.hardDeleteUser}
+              label={app.translator.trans('fof-anti-spam.forum.spammer_modal.hard_delete_user_label')}
+              help={app.translator.trans('fof-anti-spam.forum.spammer_modal.hard_delete_user_help')}
+            />
+          )}
           {sfsEnabled && (
             <FormGroup
               type="bool"
