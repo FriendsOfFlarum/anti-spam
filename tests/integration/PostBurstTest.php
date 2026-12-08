@@ -46,6 +46,11 @@ class PostBurstTest extends TestCase
                 // The established member's first post, so they are past the age limit too.
                 ['id' => 2, 'discussion_id' => 1, 'user_id' => 4, 'type' => 'comment', 'content' => '<t><p>Hello all</p></t>', 'number' => 99, 'created_at' => Carbon::now()->subYear(), 'is_approved' => 1],
                 ['id' => 3, 'discussion_id' => 2, 'user_id' => 1, 'type' => 'comment', 'content' => '<t><p>What is wrong?</p></t>', 'number' => 1, 'created_at' => Carbon::now()->subYear(), 'is_approved' => 1],
+                // And about once a month since, so they are not coming back after a silence either.
+                ...array_map(fn (int $month) => [
+                    'id' => 10 + $month, 'discussion_id' => 1, 'user_id' => 4, 'type' => 'comment', 'content' => "<t><p>Monthly reply $month</p></t>",
+                    'number' => 50 + $month, 'created_at' => Carbon::now()->subMonths($month), 'is_approved' => 1,
+                ], range(1, 11)),
             ],
         ]);
     }

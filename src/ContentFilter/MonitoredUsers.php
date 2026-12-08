@@ -31,6 +31,13 @@ class MonitoredUsers
      */
     private static ?\WeakMap $firstPostedAt = null;
 
+    /**
+     * @var \WeakMap<User, bool>|null
+     */
+    private static ?\WeakMap $restarted = null;
+
+    public const int DEFAULT_DORMANT_DAYS = 180;
+
     public function __construct(
         protected ConfigurationManager $config
     ) {
@@ -61,9 +68,9 @@ class MonitoredUsers
             return true;
         }
 
-        // The window is one-way: an account that clears it is never examined again. That is the
-        // wrong answer for a member whose credentials are stolen, or one that posts harmlessly
-        // until it is through before starting, so an admin can opt into checking everyone.
+        // An account that clears the window is examined again only when isNew() restarts it. A
+        // member who posts harmlessly until through before starting is caught only by checking
+        // everyone, and so is a thief who changes nothing that restarts it.
         if ($this->config->get('monitor_all_users')) {
             return true;
         }
@@ -78,6 +85,11 @@ class MonitoredUsers
      * The age runs from when the account's first public post was written, not from registration: an account that
      * sits unused would otherwise have used the age up before it ever posts, leaving only the
      * post count, which a few quick, harmless posts clear.
+     *
+     * The window starts again when an account changes its email address (or its password, when
+     * monitor_after_password_change is on), or posts after monitor_dormant_days without a
+     * public post: that is how a stolen account starts, and the account it is stolen from has
+     * long since cleared the window.
      */
     public function isNew(User $user): bool
     {
@@ -85,11 +97,15 @@ class MonitoredUsers
             return true;
         }
 
-        $hours = $this->config->get('monitor_hours_old');
+        $hours = (int) $this->config->get('monitor_hours_old');
 
         // No post comes before registration, so an account still inside the age from joining is
         // inside it from its first post too, and the query can be skipped.
         if ($user->joined_at && $user->joined_at->diffInHours() <= $hours) {
+            return true;
+        }
+
+        if ($this->restarted($user)) {
             return true;
         }
 
@@ -103,20 +119,137 @@ class MonitoredUsers
         return $since && $since->diffInHours() <= $hours;
     }
 
+    protected function restarted(User $user): bool
+    {
+        self::$restarted ??= new \WeakMap();
+
+        if (! self::$restarted->offsetExists($user)) {
+            $changes = array_filter([
+                $user->email_changed_at,
+                $this->config->get('monitor_after_password_change') ? $user->password_changed_at : null,
+            ]);
+
+            // The window from a later change lies inside the one from an earlier change.
+            self::$restarted[$user] = ($changes && $this->insideWindowSince($user, max($changes)))
+                || $this->returnedRecently($user);
+        }
+
+        return self::$restarted[$user];
+    }
+
     /**
-     * When the user's earliest post counted by comment_count was made, so the same posts decide
-     * both halves of the window.
+     * Whether the account is inside the window counted from a change to its email address or
+     * password: its posts since, and the hours since its first post after it, so waiting before
+     * posting gains nothing.
      */
+    protected function insideWindowSince(User $user, ?Carbon $changedAt): bool
+    {
+        if (! $changedAt) {
+            return false;
+        }
+
+        $limit = (int) $this->config->get('monitor_post_count');
+        $hours = (int) $this->config->get('monitor_hours_old');
+        $since = $this->publicPosts($user)->where('created_at', '>=', $changedAt);
+
+        // Past the post count once a post exists beyond it, without counting every one.
+        if (! (clone $since)->offset($limit)->limit(1)->exists()) {
+            return true;
+        }
+
+        $first = $since->oldest()->value('created_at');
+
+        return $hours > 0 && $first && Carbon::parse($first)->diffInHours() <= $hours;
+    }
+
+    /**
+     * Whether the account came back from a silence of monitor_dormant_days, and is still inside
+     * the window counted from its first post back. A silence up to now makes the post about to
+     * be written the first one back.
+     */
+    protected function returnedRecently(User $user): bool
+    {
+        $days = $this->config->get('monitor_dormant_days');
+        // A blank number field in the admin panel saves an empty string, which is not 0.
+        $days = $days === null || $days === '' ? self::DEFAULT_DORMANT_DAYS : (int) $days;
+
+        if ($days <= 0) {
+            return false;
+        }
+
+        $limit = (int) $this->config->get('monitor_post_count');
+        $hours = (int) $this->config->get('monitor_hours_old');
+        $silence = $days * 86400;
+        $now = Carbon::now();
+
+        // A silence before one of the last few posts leaves the account inside the post count.
+        $newer = $now;
+        $times = $this->publicPosts($user)->latest()->limit($limit + 1)->pluck('created_at');
+
+        foreach ($times as $time) {
+            $time = Carbon::parse($time);
+
+            if ($time->diffInSeconds($newer, true) >= $silence) {
+                return true;
+            }
+
+            $newer = $time;
+        }
+
+        // Past the post count since any return. Inside the age only if it came back within the
+        // last hours, which means every post looked at above is within them too.
+        if ($hours <= 0 || $times->count() <= $limit || $newer->diffInHours($now, true) > $hours) {
+            return false;
+        }
+
+        $start = $now->copy()->subHours($hours);
+        $previous = $this->publicPosts($user)->where('created_at', '<', $start)->latest()->value('created_at');
+
+        if (! $previous) {
+            return false;
+        }
+
+        $previous = Carbon::parse($previous);
+        $inside = $this->publicPosts($user)->where('created_at', '>=', $start)->oldest();
+
+        // Two posts inside the hours cannot be a silence apart, so only the first can be a return.
+        if ($silence > $hours * 3600) {
+            $first = $inside->value('created_at');
+
+            return $first && $previous->diffInSeconds(Carbon::parse($first), true) >= $silence;
+        }
+
+        foreach ($inside->toBase()->select('created_at')->cursor() as $post) {
+            $time = Carbon::parse($post->created_at);
+
+            if ($previous->diffInSeconds($time, true) >= $silence) {
+                return true;
+            }
+
+            $previous = $time;
+        }
+
+        return false;
+    }
+
+    /**
+     * The posts comment_count counts, so the same posts decide every part of the window.
+     *
+     * @return \Illuminate\Database\Eloquent\Builder<\Flarum\Post\Post>
+     */
+    protected function publicPosts(User $user): \Illuminate\Database\Eloquent\Builder
+    {
+        return $user->posts()->getQuery()
+            ->where('type', 'comment')
+            ->where('is_private', false);
+    }
+
     protected function firstPostedAt(User $user): ?Carbon
     {
         self::$firstPostedAt ??= new \WeakMap();
 
         if (! self::$firstPostedAt->offsetExists($user)) {
-            $first = $user->posts()
-                ->where('type', 'comment')
-                ->where('is_private', false)
-                ->oldest()
-                ->value('created_at');
+            $first = $this->publicPosts($user)->oldest()->value('created_at');
 
             self::$firstPostedAt[$user] = [$first ? Carbon::parse($first) : null];
         }

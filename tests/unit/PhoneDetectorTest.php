@@ -53,6 +53,12 @@ class PhoneDetectorTest extends TestCase
         yield 'colons' => ['Call +62:815:9933:929 today', ['+62:815:9933:929']];
         yield 'colons and spaces' => ['Call +62: 815: 9933: 929 today', ['+62: 815: 9933: 929']];
         yield 'zero-width space after a colon' => ["Call +62 (0815:9\u{200B}933:929)", ["+62 (0815:9\u{200B}933:929"]];
+        yield 'colons between two-digit groups' => ['hubungi layanan bri di +62815:99:33:929 (belum terblokir)', ['+62815:99:33:929']];
+        yield 'colons between two-digit groups, trunk zero kept' => ['Layanan Bank BRI di +620815:99:33:929. Atau di ATM', ['+620815:99:33:929']];
+        yield 'colons between groups that read as hours' => ['Call +62815:12:34:929 today', ['+62815:12:34:929']];
+        yield 'zero-width space after two digits' => ["Call +62 15:23\u{200B}456 789 today", ["+62 15:23\u{200B}456 789"]];
+        yield 'zero-width space before a colon' => ["Call +6281\u{200B}5:99:33:929 today", ["+6281\u{200B}5:99:33:929"]];
+        yield 'combining mark before a colon' => ["Call +6281\u{0301}5:99:33:929 today", ["+6281\u{0301}5:99:33:929"]];
     }
 
     #[Test]
@@ -89,6 +95,11 @@ class PhoneDetectorTest extends TestCase
         yield 'zero-padded time' => ['Logged 12:00:00:00 1234 5678'];
         yield 'time range after a time zone' => ['Meet at GMT+1 18:30-20:30 tomorrow'];
         yield 'time range after a vote' => ['+1 12:30–14:30 works for me'];
+        yield 'time range before midnight' => ['Kickoff GMT+2 09:05-23:59 today'];
+        yield 'time with seconds' => ['+1 18:30:45 and 20:15:00 both work'];
+        yield 'spaced time range' => ['Meet at GMT+1 09: 05–23: 59 tomorrow'];
+        yield 'fullwidth time range' => ['Meet at GMT+1 ０９:０５–２３:５９ tomorrow'];
+        yield 'minutes and seconds after a vote' => ['+1 45:30-47:15 in the video'];
     }
 
     #[Test]
@@ -170,6 +181,9 @@ class PhoneDetectorTest extends TestCase
         yield 'clock times' => ['Open 08:30:00 to 09:45:00 daily'];
         yield 'clock time with milliseconds' => ['At 09:30:15:250 it failed'];
         yield 'two clock times' => ['Open 09:30:15 10:45 daily'];
+        yield 'compressed ipv6 address' => ['Bind to 0123::45:6789 instead'];
+        yield 'compressed ipv6 address ending in a gap' => ['Bind to 0123:45:6789:: instead'];
+        yield 'ipv6 address with a group of letters' => ['Bind to 0123:45:6789:abcd:: instead'];
         // The cued extractor's: counting them again would score them twice.
         yield 'after a country code without a plus' => ['WhatsApp 62 0815 9933 9290'];
         // International numbers are the other extractor's: counting them again would score them twice.

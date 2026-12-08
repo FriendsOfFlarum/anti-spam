@@ -19,7 +19,7 @@ const extension = (id: string) => ({
 
 const enabled = ['fof-anti-spam', 'flarum-flags', 'flarum-approval', 'flarum-tags'];
 
-/** Where each setting was before 2.1, from the tab-per-route page's own search index. */
+/** The tab each setting is on: for those from before 2.1, where the tab-per-route page's own search index had it. */
 const tabOfSetting: Record<string, string> = {
   'fof-anti-spam.honeypot.enabled': 'sign-ups',
   'fof-anti-spam.honeypot.minSeconds': 'sign-ups',
@@ -42,6 +42,8 @@ const tabOfSetting: Record<string, string> = {
   'fof-anti-spam.content-filter.monitor_all_users': 'content-filter',
   'fof-anti-spam.content-filter.monitor_post_count': 'content-filter',
   'fof-anti-spam.content-filter.monitor_hours_old': 'content-filter',
+  'fof-anti-spam.content-filter.monitor_dormant_days': 'content-filter',
+  'fof-anti-spam.content-filter.monitor_after_password_change': 'content-filter',
   'fof-anti-spam.content-filter.held_email_domains': 'content-filter',
   'fof-anti-spam.content-filter.detect_phones': 'content-filter',
   'fof-anti-spam.content-filter.detect_local_phones': 'content-filter',

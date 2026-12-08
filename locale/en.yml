@@ -37,10 +37,11 @@ fof-anti-spam:
         user_targeting_heading: User Targeting
         monitor_all_users_label: Monitor all users
         monitor_all_users_help: >
-          Check every post, not just those from new accounts. Without this, an account is never
-          examined again once it passes the limits below — which is exactly the case for a
-          member whose account is compromised, or one that posts harmlessly for a while before
-          posting spam. Administrators, and anyone whose group can hide discussions, are never monitored
+          Check every post, not just those from new accounts. Without this, an account that passes
+          the limits below is examined again only after a long silence or a change of email
+          address (or password, if turned on below). That misses a compromised account whose
+          thief changes none of those, and one that posts harmlessly for a while before posting
+          spam. Administrators, and anyone whose group can hide discussions, are never monitored
           either way. Expect more false positives from established members, so review your
           thresholds before turning this on.
         monitor_post_count_label: Monitor users up to post count
@@ -54,6 +55,19 @@ fof-anti-spam:
           public, and is also past the post count above. The hours count from that post, not from
           registration, so an account gains nothing by sitting unused before it starts posting.
           With 0, only the post count decides.
+        monitor_dormant_days_label: Monitor users again after days without a post
+        monitor_dormant_days_help: >
+          An account that posts after this many days without a public post is monitored again as
+          if new: the post count and hours above start again from its first post back. So do
+          they when its email address changes, from its first post after the change. That is how
+          a stolen account usually starts posting. With 0, a silence never restarts the window; a
+          new email address still does.
+        monitor_after_password_change_label: Monitor users again after a password change
+        monitor_after_password_change_help: >
+          Treat an account as new again from its first post after its password changes, for the
+          post count and hours above. This catches a thief who takes over through the owner's
+          mailbox and leaves the email address alone, but it also checks members who change their
+          password for ordinary reasons.
 
         held_email_domains_heading: Hold New Accounts by Email Domain
         held_email_domains_label: Email domains to hold
@@ -65,7 +79,7 @@ fof-anti-spam:
           edits are left to the content filter. This applies even with the content filter switched
           off. Administrators, and anyone whose group can hide discussions, are never held.
           Moderators who can see flags are shown the domain that matched.
-        monitor_window_held_only: With all users monitored, the two limits below only decide which accounts the email domain hold applies to.
+        monitor_window_held_only: With all users monitored, the limits below only decide which accounts the email domain hold applies to.
 
         detectors_heading: Detection Methods
         detect_phones_label: Detect phone numbers

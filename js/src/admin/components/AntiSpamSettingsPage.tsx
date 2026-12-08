@@ -17,6 +17,8 @@ export default class AntiSpamSettingsPage extends ExtensionPage {
     // The windows only narrow the filter when not everyone is monitored, but holding by email domain always uses them.
     'fof-anti-spam.content-filter.monitor_post_count': (page) => !page.monitoringEveryone() || page.holdingEmailDomains(),
     'fof-anti-spam.content-filter.monitor_hours_old': (page) => !page.monitoringEveryone() || page.holdingEmailDomains(),
+    'fof-anti-spam.content-filter.monitor_dormant_days': (page) => !page.monitoringEveryone() || page.holdingEmailDomains(),
+    'fof-anti-spam.content-filter.monitor_after_password_change': (page) => !page.monitoringEveryone() || page.holdingEmailDomains(),
   };
 
   oninit(vnode: Mithril.Vnode<ExtensionPageAttrs, this>) {

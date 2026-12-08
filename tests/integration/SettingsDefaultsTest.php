@@ -71,6 +71,8 @@ class SettingsDefaultsTest extends TestCase
             'fof-anti-spam.content-filter.enabled',
             'fof-anti-spam.content-filter.monitor_post_count',
             'fof-anti-spam.content-filter.monitor_hours_old',
+            'fof-anti-spam.content-filter.monitor_dormant_days',
+            'fof-anti-spam.content-filter.monitor_after_password_change',
             'fof-anti-spam.content-filter.detect_phones',
             'fof-anti-spam.content-filter.detect_local_phones',
             'fof-anti-spam.content-filter.burst_post_count',
