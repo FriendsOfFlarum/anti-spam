@@ -19,15 +19,18 @@ use Flarum\Post\Post;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\User\AvatarUploader;
 use Flarum\User\Event\AvatarDeleting;
+use Flarum\User\Exception\PermissionDeniedException;
 use Flarum\User\Guest;
 use Flarum\User\User;
+use FoF\AntiSpam\Access\DeletePermissions;
 use FoF\AntiSpam\Event\MarkedUserAsSpammer;
 use FoF\AntiSpam\Job\ReportSpammerJob;
 use FoF\AntiSpam\Listener\RecordModerationOutcomes;
 use FoF\Masquerade\Answer;
 use Illuminate\Contracts\Events\Dispatcher as Events;
 use Illuminate\Contracts\Queue\Queue;
-use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Psr\Log\LoggerInterface;
@@ -69,7 +72,8 @@ class MarkUserAsSpammerHandler
         public SettingsRepositoryInterface $settings,
         public Queue $queue,
         public LoggerInterface $log,
-        public AvatarUploader $avatars
+        public AvatarUploader $avatars,
+        public DeletePermissions $deletePermissions
     ) {
     }
 
@@ -78,7 +82,7 @@ class MarkUserAsSpammerHandler
         $user = $command->user;
         $actor = $command->actor ?? new Guest();
 
-        $this->parseOptions($command->options);
+        $this->parseOptions($command->options, $user, $actor);
 
         $this->reportToStopForumSpam($user);
 
@@ -88,8 +92,14 @@ class MarkUserAsSpammerHandler
         RecordModerationOutcomes::$paused = true;
 
         try {
+            // Decided before the discussions are hidden, which can take their posts out of the
+            // actor's sight.
+            $deletablePosts = $this->deletePosts ? $this->deletablePostIds($user, $actor) : [];
+
             $this->handleDiscussions($user, $actor);
-            $this->handlePosts($user, $actor);
+            $this->handlePosts($user, $actor, $deletablePosts);
+
+            $this->moveUserDiscussionsToQuarantine($user);
         } finally {
             RecordModerationOutcomes::$paused = false;
         }
@@ -103,13 +113,39 @@ class MarkUserAsSpammerHandler
         return $this->deleteUser ? new Guest() : $command->user->refresh();
     }
 
-    protected function parseOptions(array $options): void
+    /**
+     * Runs before anything is changed, so a refused deletion leaves the user untouched.
+     *
+     * Whether discussions or posts may be deleted at all is judged from core's and flarum/tags'
+     * permissions; a policy that grants deletion without one of those is only honoured per item.
+     *
+     * @throws PermissionDeniedException
+     */
+    protected function parseOptions(array $options, User $user, User $actor): void
     {
-        $this->deleteUser = (bool) Arr::get($options, 'deleteUser', $this->settings->get(self::settings_prefix.'deleteUser'));
-        $this->deletePosts = (bool) Arr::get($options, 'deletePosts', $this->settings->get(self::settings_prefix.'deletePosts'));
-        $this->deleteDiscussions = (bool) Arr::get($options, 'deleteDiscussions', $this->settings->get(self::settings_prefix.'deleteDiscussions'));
+        $this->deleteUser = $this->permittedOption($options, 'deleteUser', $actor->can('delete', $user));
+        $this->deletePosts = $this->permittedOption($options, 'deletePosts', $this->deletePermissions->posts($actor));
+        $this->deleteDiscussions = $this->permittedOption($options, 'deleteDiscussions', $this->deletePermissions->discussions($actor));
         $this->moveDiscussionsToQuarantine = (bool) Arr::get($options, 'moveDiscussionsToQuarantine', $this->shouldMoveToQuarantineSetting());
         $this->reportToSfs = (bool) Arr::get($options, 'reportToSfs', $this->settings->get('fof-anti-spam.reportToStopForumSpam'));
+    }
+
+    /**
+     * @throws PermissionDeniedException
+     */
+    protected function permittedOption(array $options, string $key, bool $permitted): bool
+    {
+        if (Arr::has($options, $key)) {
+            $requested = (bool) Arr::get($options, $key);
+
+            if ($requested && ! $permitted) {
+                throw new PermissionDeniedException();
+            }
+
+            return $requested;
+        }
+
+        return $permitted && (bool) $this->settings->get(self::settings_prefix.$key);
     }
 
     protected function shouldMoveToQuarantineSetting(): bool
@@ -122,6 +158,11 @@ class MarkUserAsSpammerHandler
     protected function flagsEnabled(): bool
     {
         return $this->extensions->isEnabled('flarum-flags');
+    }
+
+    protected function tagsEnabled(): bool
+    {
+        return $this->extensions->isEnabled('flarum-tags');
     }
 
     /**
@@ -209,109 +250,122 @@ class MarkUserAsSpammerHandler
     }
 
     /**
-     * Takes the defined actions on the User's Posts.
-     *
-     * @param User $user
-     * @param User $actor
-     * @return void
+     * @return array<int, true> keyed by post ID
      */
-    protected function handlePosts(User $user, User $actor): void
+    protected function deletablePostIds(User $user, User $actor): array
     {
-        if ($this->deletePosts) {
-            // Remember which discussions the spammer posted in before deleting, so we can
-            // repair any that survive (e.g. a spammer reply in another user's discussion).
-            $affectedDiscussionIds = $user->posts()->pluck('discussion_id')->unique()->filter()->values();
+        $ids = [];
 
-            // Delete models individually so Eloquent's `deleted` event fires for each, letting
-            // core and extensions (e.g. flarum/audit) react. A bulk query-builder delete would
-            // bypass these events and leave stale discussion metadata.
-            $this->deleteModels($user->posts(), $actor);
+        $user->posts()->chunkById(100, function ($posts) use ($actor, &$ids) {
+            $with = $this->tagsEnabled() ? ['discussion.tags'] : ['discussion'];
 
-            // On databases that honour the discussions.last_post_id foreign key (MySQL/PostgreSQL),
-            // deleting the last post sets last_post_id to NULL via ON DELETE SET NULL *before* core's
-            // DiscussionMetadataUpdater runs, so its `last_post_id == $post->id` guard never matches
-            // and the discussion is left without a last post. Recompute it for any discussion that
-            // still exists. (SQLite doesn't enforce the FK, so this is a no-op there.)
-            $this->refreshSurvivingDiscussions($affectedDiscussionIds);
-        } else {
-            // Bulk hide via the model hide() method, dispatching its events per model.
-            $flagsEnabled = $this->flagsEnabled();
-
-            $user->posts()->where('hidden_at', null)->get()->each(function (Post $post) use ($actor, $flagsEnabled) {
-                // Only hide posts that support the hide() method (e.g., CommentPost)
-                // Event posts like DiscussionTaggedPost don't have hide() method
-                if (method_exists($post, 'hide')) {
-                    /** @var \Flarum\Post\CommentPost $post */
-                    $post->hide($actor);
-                    $post->save();
-
-                    // hide() only queues the Hidden event via raise(); release it
-                    // so core's DiscussionMetadataUpdater refreshes the comment
-                    // count and last post, otherwise the discussion is left with
-                    // metadata that still counts the hidden post.
-                    $this->dispatchEventsFor($post, $actor);
-                }
-
-                if ($flagsEnabled) {
-                    // Flags are deleted via the post relationship
-                    $post->flags()->delete();
-                }
-            });
-        }
-    }
-
-    /**
-     * Takes the defined actions on the User's Discussions.
-     *
-     * @param User $user
-     * @param User $actor
-     * @return void
-     */
-    protected function handleDiscussions(User $user, User $actor): void
-    {
-        if ($this->deleteDiscussions) {
-            // Delete models individually so Eloquent's `deleted` event fires for each,
-            // allowing core and extensions (e.g. flarum/tags) to clean up cached metadata.
-            $this->deleteModels($user->discussions(), $actor);
-        } else {
-            // Bulk hide via the model hide() method, dispatching its events per model.
-            $user->discussions()->where('hidden_at', null)->get()->each(function ($discussion) use ($actor) {
-                $discussion->hide($actor);
-                $discussion->save();
-
-                // hide() only queues the Hidden event via raise(); release it so
-                // listeners (core metadata, flarum/audit) run.
-                $this->dispatchEventsFor($discussion, $actor);
-            });
-
-            if ($this->moveDiscussionsToQuarantine) {
-                $this->moveUserDiscussionsToQuarantine($user);
-            }
-        }
-    }
-
-    /**
-     * Delete every model on a relation one at a time so Eloquent model events fire,
-     * chunking to keep memory bounded for users with large amounts of content.
-     *
-     * Deleting a model only queues its domain events (e.g. Post\Event\Deleted) via
-     * raise(); they must be released through dispatchEventsFor() to reach listeners
-     * such as core's DiscussionMetadataUpdater and flarum/audit.
-     *
-     * @template TRelated of \Illuminate\Database\Eloquent\Model
-     * @template TDeclaring of \Illuminate\Database\Eloquent\Model
-     *
-     * @param HasMany<TRelated, TDeclaring> $relation
-     */
-    protected function deleteModels(HasMany $relation, User $actor): void
-    {
-        $relation->chunkById(100, function ($models) use ($actor) {
-            foreach ($models as $model) {
-                $model->delete();
-
-                $this->dispatchEventsFor($model, $actor);
+            foreach ($this->deletableIds(Post::query(), $posts, $actor, $with) as $id) {
+                $ids[$id] = true;
             }
         });
+
+        return $ids;
+    }
+
+    /**
+     * The IDs among $models the actor could delete through core's own endpoints, which look the
+     * model up with whereVisibleTo() before asking its policy.
+     *
+     * The policies are asked about copies, so the relations they load never reach the event
+     * listeners: flarum/tags adjusts the counts on the tag instances it is handed, and ones
+     * loaded before earlier deletions in the chunk would save stale counts.
+     *
+     * @param Builder<Post>|Builder<Discussion> $query
+     * @param EloquentCollection<int, Post>|EloquentCollection<int, Discussion> $models
+     * @return array<int, int>
+     */
+    protected function deletableIds(Builder $query, EloquentCollection $models, User $actor, array $with): array
+    {
+        return $query
+            ->whereVisibleTo($actor)
+            ->whereKey($models->modelKeys())
+            ->with($with)
+            ->get()
+            ->filter(fn ($model) => $actor->can('delete', $model))
+            ->map(fn ($model) => (int) $model->getKey())
+            ->all();
+    }
+
+    /**
+     * @param array<int, true> $deletable keyed by post ID
+     */
+    protected function handlePosts(User $user, User $actor, array $deletable): void
+    {
+        $flagsEnabled = $this->flagsEnabled();
+        $deletedFrom = collect();
+
+        // One at a time, so the events fire for each and core and extensions (e.g. flarum/audit)
+        // can react; delete() and hide() only raise() them until dispatchEventsFor() releases them.
+        $user->posts()
+            ->when(! $deletable, fn ($query) => $query->whereNull('hidden_at'))
+            ->chunkById(100, function ($posts) use ($actor, $flagsEnabled, $deletedFrom, $deletable) {
+                foreach ($posts as $post) {
+                    /** @var Post $post */
+                    if (isset($deletable[$post->id])) {
+                        $deletedFrom->push($post->discussion_id);
+
+                        $post->delete();
+                        $this->dispatchEventsFor($post, $actor);
+
+                        continue;
+                    }
+
+                    if ($post->hidden_at !== null) {
+                        continue;
+                    }
+
+                    // Event posts like DiscussionTaggedPost can't be hidden.
+                    if (method_exists($post, 'hide')) {
+                        /** @var \Flarum\Post\CommentPost $post */
+                        $post->hide($actor);
+                        $post->save();
+                        $this->dispatchEventsFor($post, $actor);
+                    }
+
+                    if ($flagsEnabled) {
+                        $post->flags()->delete();
+                    }
+                }
+            });
+
+        // Deleting a discussion's last post sets its last_post_id to NULL through ON DELETE SET
+        // NULL before core's DiscussionMetadataUpdater runs, so that updater's
+        // `last_post_id == $post->id` guard never matches and the discussion is left without a
+        // last post.
+        $this->refreshSurvivingDiscussions($deletedFrom->unique()->filter()->values());
+    }
+
+    protected function handleDiscussions(User $user, User $actor): void
+    {
+        $with = $this->tagsEnabled() ? ['tags'] : [];
+
+        // One at a time for the events, as with the posts.
+        $user->discussions()
+            ->when(! $this->deleteDiscussions, fn ($query) => $query->whereNull('hidden_at'))
+            ->chunkById(100, function ($discussions) use ($actor, $with) {
+                $deletable = $this->deleteDiscussions
+                    ? array_flip($this->deletableIds(Discussion::query(), $discussions, $actor, $with))
+                    : [];
+
+                foreach ($discussions as $discussion) {
+                    /** @var Discussion $discussion */
+                    if (isset($deletable[$discussion->id])) {
+                        $discussion->delete();
+                    } elseif ($discussion->hidden_at === null) {
+                        $discussion->hide($actor);
+                        $discussion->save();
+                    } else {
+                        continue;
+                    }
+
+                    $this->dispatchEventsFor($discussion, $actor);
+                }
+            });
     }
 
     /**
@@ -358,7 +412,7 @@ class MarkUserAsSpammerHandler
     {
         // The setting outlives flarum/tags being disabled, and without it there is no tags
         // relationship to sync.
-        if (! $this->moveDiscussionsToQuarantine || ! $this->extensions->isEnabled('flarum-tags')) {
+        if (! $this->moveDiscussionsToQuarantine || ! $this->tagsEnabled()) {
             return;
         }
 

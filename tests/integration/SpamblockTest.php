@@ -107,6 +107,20 @@ class SpamblockTest extends TestCase
         ]);
     }
 
+    /**
+     * Seeded before the app boots: a grant written afterwards is not seen (prepareDatabase is a
+     * no-op once booted, and the permission cache would keep the old answer).
+     */
+    protected function grantModerators(string ...$permissions): void
+    {
+        $this->prepareDatabase([
+            'group_permission' => array_map(
+                fn (string $permission) => ['group_id' => Group::MODERATOR_ID, 'permission' => $permission],
+                $permissions
+            ),
+        ]);
+    }
+
     #[Test]
     public function moderator_cannot_spamblock_self()
     {
@@ -365,6 +379,7 @@ class SpamblockTest extends TestCase
     #[Test]
     public function all_content_can_be_deleted_instead_of_hidden()
     {
+        $this->grantModerators('discussion.delete', 'discussion.deletePosts');
         $this->setting('fof-anti-spam.actions.deletePosts', true);
         $this->setting('fof-anti-spam.actions.deleteDiscussions', true);
 
@@ -401,6 +416,7 @@ class SpamblockTest extends TestCase
     #[Test]
     public function deleting_spammer_posts_refreshes_discussion_last_post_metadata()
     {
+        $this->grantModerators('discussion.deletePosts');
         $this->setting('fof-anti-spam.actions.deletePosts', true);
 
         $this->app();
@@ -428,6 +444,7 @@ class SpamblockTest extends TestCase
     #[Test]
     public function deleting_spammer_discussions_only_leaves_replies_in_other_discussions()
     {
+        $this->grantModerators('discussion.delete');
         $this->setting('fof-anti-spam.actions.deleteDiscussions', true);
 
         $this->app();
@@ -466,6 +483,7 @@ class SpamblockTest extends TestCase
     #[Test]
     public function deleting_spammer_content_fires_model_events()
     {
+        $this->grantModerators('discussion.delete', 'discussion.deletePosts');
         $this->setting('fof-anti-spam.actions.deletePosts', true);
         $this->setting('fof-anti-spam.actions.deleteDiscussions', true);
 
@@ -501,6 +519,7 @@ class SpamblockTest extends TestCase
     #[Test]
     public function user_account_can_be_deleted()
     {
+        $this->grantModerators('user.delete');
         $this->setting('fof-anti-spam.actions.deleteUser', true);
 
         $this->app();
@@ -608,6 +627,7 @@ class SpamblockTest extends TestCase
     #[Test]
     public function deleting_spammer_with_bio_does_not_error()
     {
+        $this->grantModerators('user.delete');
         $this->extension('fof-user-bio');
         $this->setting('fof-anti-spam.actions.deleteUser', true);
 
@@ -751,6 +771,7 @@ class SpamblockTest extends TestCase
     #[Test]
     public function deleting_spammer_removes_their_avatar_files()
     {
+        $this->grantModerators('user.delete');
         $this->setting('fof-anti-spam.actions.deleteUser', true);
 
         $paths = $this->giveSpammerAnAvatar();
