@@ -55,6 +55,39 @@
           gap: 10px;
         }
 
+        // Three columns leave the values only a few pixels on a phone, so stack each label over its value.
+        @media @phone {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 2px;
+
+          .BlockedRegistrations-item--details {
+            .BlockedRegistrations-label,
+            .BlockedRegistrations-value {
+              grid-column: 1;
+            }
+
+            .BlockedRegistrations-label {
+              margin-top: 8px;
+              white-space: normal;
+
+              &:empty {
+                display: none;
+              }
+            }
+          }
+
+          .BlockedRegistrations-item--actions {
+            grid-column: 1;
+            grid-row: auto;
+            justify-self: stretch;
+            margin-top: 10px;
+
+            .Button {
+              flex: 1;
+            }
+          }
+        }
+
         .BlockEvidence {
           display: flex;
           flex-direction: column;
