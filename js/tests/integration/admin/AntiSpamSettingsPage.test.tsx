@@ -51,6 +51,7 @@ const tabOfSetting: Record<string, string> = {
   'fof-anti-spam.content-filter.detect_emails': 'content-filter',
   'fof-anti-spam.content-filter.detect_urls': 'content-filter',
   'fof-anti-spam.content-filter.detect_repeats': 'content-filter',
+  'fof-anti-spam.content-filter.hold_after_catch': 'content-filter',
   'fof-anti-spam.content-filter.burst_post_count': 'content-filter',
   'fof-anti-spam.content-filter.burst_minutes': 'content-filter',
   'fof-anti-spam.content-filter.allowed_domains': 'content-filter',
