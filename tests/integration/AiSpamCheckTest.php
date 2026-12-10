@@ -166,6 +166,7 @@ class AiSpamCheckTest extends TestCase
     public function how_sure_the_model_must_be_is_a_setting()
     {
         $discussion = $this->ownDiscussion();
+        $this->setting('fof-anti-spam.content-filter.ai_score', 30);
         $this->setting('fof-anti-spam.content-filter.ai_hide_confidence', 95);
         $this->fake([self::SPAM]);
 
@@ -176,6 +177,7 @@ class AiSpamCheckTest extends TestCase
     public function with_a_confidence_of_0_the_model_is_never_sure_enough()
     {
         $discussion = $this->ownDiscussion();
+        $this->setting('fof-anti-spam.content-filter.ai_score', 30);
         $this->setting('fof-anti-spam.content-filter.ai_hide_confidence', 0);
         $this->fake([['spam' => true, 'confidence' => 100, 'reason' => 'Casino.']]);
 
@@ -190,7 +192,7 @@ class AiSpamCheckTest extends TestCase
         $post = $this->reply(3);
 
         $this->assertTrue((bool) $post->is_approved);
-        $this->assertSame('30', $this->spamFlag($post)->reason);
+        $this->assertSame('49', $this->spamFlag($post)->reason);
     }
 
     #[Test]
@@ -263,12 +265,12 @@ class AiSpamCheckTest extends TestCase
     }
 
     #[Test]
-    public function a_higher_score_holds_it_on_the_ais_word_alone()
+    public function by_default_any_spam_verdict_holds_a_reply_in_the_authors_own_discussion()
     {
-        $this->setting('fof-anti-spam.content-filter.ai_score', 50);
-        $this->fake([self::SPAM]);
+        $discussion = $this->ownDiscussion();
+        $this->fake([self::UNSURE_SPAM]);
 
-        $this->assertFalse((bool) $this->reply(3)->is_approved);
+        $this->assertFalse((bool) $this->reply(3, discussionId: $discussion)->is_approved);
     }
 
     #[Test]
@@ -513,6 +515,7 @@ class AiSpamCheckTest extends TestCase
     #[Test]
     public function a_profile_field_is_not_sent_when_the_score_could_not_refuse_it()
     {
+        $this->setting('fof-anti-spam.content-filter.ai_score', 30);
         $this->fake([self::SPAM]);
 
         $detector = $this->app()->getContainer()->make(AiDetector::class);

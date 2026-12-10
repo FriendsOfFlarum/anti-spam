@@ -39,7 +39,7 @@ class AiDetector extends AbstractDetector implements ExpensiveDetector
 {
     public const string FEATURE = 'fof-anti-spam.content-check';
 
-    public const int DEFAULT_SCORE = 30;
+    public const int DEFAULT_SCORE = 50;
 
     public const int DEFAULT_HIDE_CONFIDENCE = 90;
 
@@ -459,7 +459,7 @@ class AiDetector extends AbstractDetector implements ExpensiveDetector
 
         $sure = $this->hideConfidence();
 
-        return $sure > 0 && $verdict['confidence'] >= $sure ? $this->maxScore($context) : $this->score();
+        return $sure > 0 && $verdict['confidence'] >= $sure ? $this->maxScore($context) : $this->plainScore($context);
     }
 
     /**
@@ -473,16 +473,34 @@ class AiDetector extends AbstractDetector implements ExpensiveDetector
         $score = $this->score();
 
         if ($score <= 0 || $this->hideConfidence() <= 0 || ! $this->mayEscalate($context)) {
-            return $score;
+            return $this->plainScore($context);
         }
 
         return max($score, (int) $this->config->get('spam_threshold'));
     }
 
     /**
+     * The score, kept below the spam threshold where another member wrote part of what the model
+     * reads: a reply is sent with its discussion's title, and a renamed title hides other members'
+     * replies with it. There the AI alone only ever flags.
+     *
+     * @param array<string, mixed> $context
+     */
+    protected function plainScore(array $context): int
+    {
+        $score = $this->score();
+        $type = $context['type'] ?? null;
+
+        if ($type === 'discussion_title' || ($type === 'post' && ! $this->mayEscalate($context))) {
+            return min($score, max(0, (int) $this->config->get('spam_threshold') - 1));
+        }
+
+        return $score;
+    }
+
+    /**
      * Whether a sure verdict may count for the spam threshold. Not on a profile field, saved while
-     * the member waits; nor where someone else wrote part of the prompt: a reply is sent with its
-     * discussion's title, and a renamed title hides other members' replies with it.
+     * the member waits, nor where another member wrote part of the prompt.
      *
      * @param array<string, mixed> $context
      */

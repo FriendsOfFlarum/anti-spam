@@ -484,25 +484,23 @@ matched: "Held for approval: new account with an email address on {domain}".
   spam. Turn on the "Spam checks" feature, and choose its connection, model and
   daily token limit, on flarum/ai's admin page (flarum/ai 2.1.0-beta.3 or later). It runs for the
   forum itself, so there's no permission to grant
-- Adds 30 points when the model calls something spam. With the default thresholds that flags a post
-  for a moderator without hiding it, and the flag gives the model's reason. A profile field has no flag:
-  it is refused only once the total reaches the spam threshold. Set the score on the Content Filter
-  tab: at the spam threshold or above, the AI alone can hold a post or refuse a profile field. With 0,
-  nothing is sent
-- A verdict the model is at least **90%** sure of counts as much as the spam threshold, so it holds a
-  new discussion, or a reply in the author's own discussion, on its own (**Confidence at which the AI
-  alone can hide content**; 0 turns it off). A published post is still only flagged. A reply in
-  someone else's discussion, a renamed title and a profile field count only the score above: the
-  first is sent with a title someone else wrote, a renamed title hides other members' replies with
-  it, and profile saves aren't made to wait for every possible verdict. A post the AI holds
+- Adds 50 points when the model calls something spam, the default spam threshold, so the AI alone
+  holds a new discussion, or a reply in the author's own discussion, for approval, and refuses a
+  profile field. The flag gives the model's reason. A reply in someone else's discussion and a renamed
+  title count at most one point below the spam threshold, so the AI alone only flags them: the first
+  is sent with a title another member wrote, and a renamed title hides other members' replies with
+  it. Set the score on the Content Filter tab. With 0, nothing is sent
+- With the score lowered below the spam threshold, a verdict the model is at least **90%** sure of
+  still counts as much as the spam threshold on a new discussion, or a reply in the author's own
+  discussion (**Confidence at which the AI alone can hide content**; 0 turns it off). Other replies,
+  renamed titles and profile fields count only the score. A published post is still only flagged. A post the AI holds
   with spam flags turned off gets an approval flag, so moderators still see it
 - It only ever adds to the score, so content that talks the model round gets no further than it would
   without AI
 - The model is only asked when its score could change the outcome: not when the other detectors
   already hold the content, nor for a profile field the score can't push to the spam threshold. With
-  the confidence above on, that is every new discussion from a monitored account, and its replies in
-  its own discussions. A new
-  discussion is one call, for its first post, with the title alongside. The same text is judged once
+  the defaults, that is every new post and profile field from a monitored account, so a profile save
+  waits for the call. A new discussion is one call, for its first post, with the title alongside. The same text is judged once
   an hour, and one account can cause at most 20 calls an hour, so editing in a loop can't spend the
   daily limit
 - Set a daily token limit for the feature on flarum/ai's page: the per-account cap doesn't stop many
@@ -523,8 +521,9 @@ matched: "Held for approval: new account with an email address on {domain}".
   hides it; the call is counted against the editor.
   Discussion titles when renamed, and profile fields, are judged while they are saved
 - **Hold posts the AI could hide until it has judged them** (on by default): when the AI's score
-  could carry a new post to the spam threshold, which with the confidence above on is every new
-  discussion from a monitored account and its replies in its own discussions, the post waits hidden, marked for moderators as
+  could carry a new post to the spam threshold, which with the defaults is every new
+  discussion from a monitored account and its replies in its own discussions, the post waits hidden,
+  marked for moderators as
   "Being checked by AI", and is published when the AI clears it. Without it, such a post is published
   at once and hidden afterwards if the AI calls it spam, after its notifications have gone out. A held
   post the AI hasn't judged within 10 minutes is published by the scheduled

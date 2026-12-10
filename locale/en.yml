@@ -139,20 +139,22 @@ fof-anti-spam:
           20 calls an hour, but many new accounts can cause many.
         ai_score_label: Score when the AI calls it spam (0-100)
         ai_score_help: >
-          With the default thresholds, 30 lets the AI alone flag a post for a moderator but not hide
-          it, unless it is sure enough (below). At the spam threshold or above, the AI alone can
-          hold a post for approval or refuse a profile field. Below that, a profile field is only
-          refused when other checks add enough to reach the spam threshold. With 0, nothing is sent.
+          At the spam threshold or above, as by default, the AI alone holds a new discussion, or a
+          reply in the author's own discussion, for approval, and refuses a profile field. A reply
+          in someone else's discussion and a renamed title count at most one point below the spam
+          threshold, so the AI alone only flags them: another member wrote part of what the model
+          reads. Below the flag threshold, the AI alone does nothing unless it is sure enough
+          (below). With 0, nothing is sent.
         ai_hide_confidence_label: Confidence at which the AI alone can hide content (0-100)
         ai_hide_confidence_help: >
-          A spam verdict the model is at least this sure of counts as much as the spam threshold, so
-          it holds a new discussion, or a reply in the author's own discussion, for approval on its
-          own. Less sure verdicts, and verdicts on other replies, renamed titles and profile fields,
-          add the score above. A post already published is still only flagged. With 0, the AI's word never counts for more than its score.
+          A spam verdict the model is at least this sure of counts at least as much as the spam
+          threshold on a new discussion, or a reply in the author's own discussion, so it holds the
+          post for approval even with a lower score above. Less sure verdicts, and verdicts on
+          other replies, renamed titles and profile fields, add the score above. A post already published is still only flagged. With 0, the AI's word never counts for more than its score.
         ai_hold_label: Hold posts the AI could hide until it has judged them
         ai_hold_help: >
-          A new post whose score the AI's could carry to the spam threshold (a monitored account's
-          new discussions and replies in its own, while the AI alone can hide content) waits, hidden and
+          A new post whose score the AI's could carry to the spam threshold (with the defaults, a
+          monitored account's new discussions and its replies in its own) waits, hidden and
           marked for moderators as being checked, until the AI has judged it: published if it isn't
           spam, held for approval if it is. Without this, such a post is published at once and
           hidden afterwards if the AI calls it spam, after its notifications have gone out. A post
