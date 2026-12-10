@@ -374,6 +374,13 @@ export default [
       help: app.translator.trans('fof-anti-spam.admin.settings.content-filter.detect_repeats_help'),
     }))
     .setting(() => ({
+      section: 'cf-detectors',
+      setting: 'fof-anti-spam.content-filter.hold_after_catch',
+      type: 'boolean',
+      label: app.translator.trans('fof-anti-spam.admin.settings.content-filter.hold_after_catch_label'),
+      help: app.translator.trans('fof-anti-spam.admin.settings.content-filter.hold_after_catch_help'),
+    }))
+    .setting(() => ({
       section: 'cf-posting-rate',
       setting: 'fof-anti-spam.content-filter.burst_post_count',
       type: 'number',
@@ -401,6 +408,20 @@ export default [
             max: 100,
             label: app.translator.trans('fof-anti-spam.admin.settings.content-filter.ai_score_label'),
             help: app.translator.trans('fof-anti-spam.admin.settings.content-filter.ai_score_help'),
+          }
+        : null
+    )
+    .setting(() =>
+      aiEnabled()
+        ? {
+            section: 'cf-ai',
+            setting: 'fof-anti-spam.content-filter.ai_hide_confidence',
+            type: 'number',
+            placeholder: '90',
+            min: 0,
+            max: 100,
+            label: app.translator.trans('fof-anti-spam.admin.settings.content-filter.ai_hide_confidence_label'),
+            help: app.translator.trans('fof-anti-spam.admin.settings.content-filter.ai_hide_confidence_help'),
           }
         : null
     )

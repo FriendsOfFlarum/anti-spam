@@ -247,6 +247,16 @@ class ContentFilter implements ExtenderInterface
     }
 
     /**
+     * Enable/disable holding a new account's posts while an earlier one is held as spam.
+     */
+    public function holdPostsAfterCatch(bool $enabled = true): self
+    {
+        $this->config['hold_after_catch'] = $enabled;
+
+        return $this;
+    }
+
+    /**
      * Enable/disable email address detection in post content.
      */
     public function blockEmailAddresses(bool $enabled = true): self

@@ -21,6 +21,7 @@ use Flarum\Flags\Flag;
 use Flarum\Post\Event\Deleted as PostDeleted;
 use Flarum\Post\Event\Hidden as PostHidden;
 use Flarum\Post\Post;
+use Flarum\User\Event\Deleted as UserDeleted;
 use Flarum\User\User;
 use FoF\AntiSpam\Ai\PostJudgement;
 use FoF\AntiSpam\Model\PostCheck;
@@ -53,6 +54,7 @@ class RecordModerationOutcomes
         $events->listen(PostDeleted::class, [$this, 'postRemoved']);
         $events->listen(DiscussionHidden::class, [$this, 'discussionRemoved']);
         $events->listen(DiscussionDeleted::class, [$this, 'discussionRemoved']);
+        $events->listen(UserDeleted::class, [$this, 'userDeleted']);
     }
 
     public function flagged(FlagCreated $event): void
@@ -67,6 +69,7 @@ class RecordModerationOutcomes
         PostCheck::query()->insertOrIgnore([
             'post_id' => $flag->post->id,
             'discussion_id' => $flag->post->discussion_id,
+            'user_id' => $flag->post->user_id,
             'created_at' => Carbon::now(),
         ]);
         PostCheck::query()->where('post_id', $flag->post->id)->whereNull('caught_by')->update([
@@ -121,12 +124,23 @@ class RecordModerationOutcomes
         }
 
         $posts = Post::query()->where('discussion_id', $event->discussion->id)->select('id');
-        // Other members' replies say nothing about whether the discussion was spam.
-        $authors = Post::query()->where('discussion_id', $event->discussion->id)->where('user_id', $event->discussion->user_id)->select('id');
 
         Flag::query()->whereIn('post_id', $posts)->where('type', PostJudgement::FLAG_TYPE)->delete();
         PostCheck::query()->where('discussion_id', $event->discussion->id)->where('held', true)->update(['held' => false, 'moderated' => true]);
-        $this->decide(PostCheck::query()->whereIn('post_id', $authors), PostCheck::OUTCOME_CONFIRMED);
+        // By the checks' own author, not the posts': a deleted discussion's posts are gone already.
+        // Other members' replies say nothing about whether the discussion was spam.
+        $this->decide(
+            PostCheck::query()->where('discussion_id', $event->discussion->id)->where('user_id', $event->discussion->user_id),
+            PostCheck::OUTCOME_CONFIRMED
+        );
+    }
+
+    /**
+     * Without a foreign key the ID would stay, and some databases give it to the next sign-up.
+     */
+    public function userDeleted(UserDeleted $event): void
+    {
+        PostCheck::query()->where('user_id', $event->user->id)->update(['user_id' => null]);
     }
 
     /**

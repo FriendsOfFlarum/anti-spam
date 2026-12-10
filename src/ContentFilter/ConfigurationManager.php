@@ -374,6 +374,10 @@ class ConfigurationManager
                 'value' => $this->get('detect_repeats'),
                 'isCodeConfigured' => $this->isCodeConfigured('detect_repeats'),
             ],
+            'holdAfterCatch' => [
+                'value' => $this->get('hold_after_catch'),
+                'isCodeConfigured' => $this->isCodeConfigured('hold_after_catch'),
+            ],
             'detectEmails' => [
                 'value' => $this->get('detect_emails'),
                 'isCodeConfigured' => $this->isCodeConfigured('detect_emails'),

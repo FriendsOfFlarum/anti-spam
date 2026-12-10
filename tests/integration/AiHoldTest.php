@@ -187,6 +187,7 @@ class AiHoldTest extends ConsoleTestCase
     public function nothing_waits_when_the_verdict_could_only_flag()
     {
         $this->hold(AiDetector::DEFAULT_SCORE);
+        $this->setting('fof-anti-spam.content-filter.ai_hide_confidence', 0);
         $seen = [];
         $this->fakeWatching(self::SPAM, $seen);
 
@@ -200,6 +201,7 @@ class AiHoldTest extends ConsoleTestCase
     #[Test]
     public function without_the_hold_a_new_post_the_verdict_carries_over_the_threshold_is_hidden_afterwards()
     {
+        $this->setting('fof-anti-spam.content-filter.ai_hold', false);
         $this->setting('fof-anti-spam.content-filter.ai_score', 50);
         $seen = [];
         $this->fakeWatching(self::SPAM, $seen);

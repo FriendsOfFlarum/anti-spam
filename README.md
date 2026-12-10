@@ -298,6 +298,7 @@ return [
         ->blockEmailAddresses(true)
         ->blockUrls(true)
         ->blockRepeatedPosts(true)
+        ->holdPostsAfterCatch(true)  // Hold a new account's posts while one is held as spam
 
         // A monitored account's posts beyond 5 within 10 minutes score as spam. 0 posts turns it off
         ->limitNewAccountPosts(5, 10)
@@ -396,6 +397,9 @@ matched: "Held for approval: new account with an email address on {domain}".
 - Digits from any script count and spaces of any width, so fullwidth digits, no-break spaces and
   dashes of any kind do not slip through; nor does a number glued to a word (`call+91…`) or
   followed by more digits
+- Letters written for digits are read as the digits: `O`, `o`, `I` and `l` in a run with a real
+  digit (`O8577OOOO217`), and a group of two or more of them among digit groups
+  (`0857 OOOO 0217`). Words without a digit next to them (`Oil`, `I`) are left alone
 - Dates, times, large numbers, sums and the `00` inside numbers such as `1000` are not matched: the
   prefix must start a token, and a country code never begins with 0
 
@@ -435,6 +439,19 @@ matched: "Held for approval: new account with an email address on {domain}".
   as they were (a punctuation fix). An edit of someone else's post is not checked for repeats
 - Posts shorter than 40 characters once normalised (`Thanks, that worked for me!`) may be repeated
 
+**Earlier Catch Detector**
+- New accounts only, like the posting rate. A spammer whose post is held rewrites it until a version
+  gets through, so once a new account has a post held as spam, its later new posts score the spam
+  threshold and are held too
+- The account is released when a moderator approves its latest held post or dismisses its flag,
+  including a post held only for following one. A post the moderator hid or deleted keeps it held. A
+  post that was only flagged and left published counts once a moderator hides or deletes it, and
+  dismissing its flag releases nothing. One still waiting for the AI, and one only members
+  reported, do not count. A post the AI alone held counts once a moderator decides on it, so a
+  discussion title written to talk the model round can't hold someone's every later post
+- A post held only for following one isn't counted as a catch on the dashboard
+- On by default: **Keep holding after a post is held**, or `holdPostsAfterCatch()`
+
 **Email Detector**
 - Matches email addresses, such as `spam@suspicious-site.com`
 - Package pins and git remotes (`flarum/core@2.0.2`, `react@18.3.1`, `git@github.com:org/repo`) are
@@ -472,10 +489,19 @@ matched: "Held for approval: new account with an email address on {domain}".
   it is refused only once the total reaches the spam threshold. Set the score on the Content Filter
   tab: at the spam threshold or above, the AI alone can hold a post or refuse a profile field. With 0,
   nothing is sent
+- A verdict the model is at least **90%** sure of counts as much as the spam threshold, so it holds a
+  new discussion, or a reply in the author's own discussion, on its own (**Confidence at which the AI
+  alone can hide content**; 0 turns it off). A published post is still only flagged. A reply in
+  someone else's discussion, a renamed title and a profile field count only the score above: the
+  first is sent with a title someone else wrote, a renamed title hides other members' replies with
+  it, and profile saves aren't made to wait for every possible verdict. A post the AI holds
+  with spam flags turned off gets an approval flag, so moderators still see it
 - It only ever adds to the score, so content that talks the model round gets no further than it would
   without AI
 - The model is only asked when its score could change the outcome: not when the other detectors
-  already hold the content, nor for a profile field the score can't push to the spam threshold. A new
+  already hold the content, nor for a profile field the score can't push to the spam threshold. With
+  the confidence above on, that is every new discussion from a monitored account, and its replies in
+  its own discussions. A new
   discussion is one call, for its first post, with the title alongside. The same text is judged once
   an hour, and one account can cause at most 20 calls an hour, so editing in a loop can't spend the
   daily limit
@@ -486,14 +512,19 @@ matched: "Held for approval: new account with an email address on {domain}".
   would make every applicant wait for the call. Content in tags with restricted visibility is sent,
   as are replies awaiting approval in public discussions
 - After a call fails, none is made for a minute, so an outage doesn't make every post wait
-- The post and its discussion's title go to your AI provider. A post is judged once it is saved, by a
+- The post and its discussion's title go to your AI provider, with a little about the account: its
+  age, roughly (`under an hour`, `under a day`, …), and how many posts it made in the last hour and had
+  caught as spam before, each counted up to 10. The model's own earlier verdicts count only once a
+  moderator confirms them. Nothing that identifies it, and nothing from private
+  discussions. A post is judged once it is saved, by a
   queued job, so with a queue worker nobody waits for the model; on Flarum's default sync queue
   the job runs at the end of the request, which then waits for it. If a call fails, times out (10 seconds) or a limit is used up, the other detectors decide
   alone. An edit is judged too, but the AI's verdict only flags a published post that was edited, never
   hides it; the call is counted against the editor.
   Discussion titles when renamed, and profile fields, are judged while they are saved
-- **Hold posts the AI could hide until it has judged them** (off by default): when the AI's score
-  could carry a new post to the spam threshold, the post waits hidden, marked for moderators as
+- **Hold posts the AI could hide until it has judged them** (on by default): when the AI's score
+  could carry a new post to the spam threshold, which with the confidence above on is every new
+  discussion from a monitored account and its replies in its own discussions, the post waits hidden, marked for moderators as
   "Being checked by AI", and is published when the AI clears it. Without it, such a post is published
   at once and hidden afterwards if the AI calls it spam, after its notifications have gone out. A held
   post the AI hasn't judged within 10 minutes is published by the scheduled

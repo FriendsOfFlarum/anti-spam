@@ -13,11 +13,13 @@ namespace FoF\AntiSpam\Model;
 
 use Carbon\Carbon;
 use Flarum\Database\AbstractModel;
+use Flarum\Post\Post;
 
 /**
  * @property int         $id
  * @property int         $post_id
  * @property int         $discussion_id
+ * @property int|null    $user_id       The author, kept after the post is deleted.
  * @property int         $rules_score
  * @property string|null $ai_verdict    One of the VERDICT_ constants; null when the AI wasn't asked.
  * @property int|null    $ai_confidence
@@ -50,6 +52,12 @@ class PostCheck extends AbstractModel
     public const string CAUGHT_BY_MEMBERS = 'members';
 
     /**
+     * Held only for following a held post. Not counted as a catch on the dashboard: it says
+     * nothing new about the account, but approving it releases the account.
+     */
+    public const string CAUGHT_BY_FOLLOW_UP = 'follow_up';
+
+    /**
      * Hidden or deleted, or its author marked as a spammer.
      */
     public const string OUTCOME_CONFIRMED = 'confirmed';
@@ -72,7 +80,7 @@ class PostCheck extends AbstractModel
         'created_at' => 'datetime',
     ];
 
-    public static function forPost(int $postId, int $discussionId): self
+    public static function forPost(int $postId, int $discussionId, ?int $userId = null): self
     {
         $check = static::query()->where('post_id', $postId)->first();
 
@@ -82,6 +90,8 @@ class PostCheck extends AbstractModel
             $check->discussion_id = $discussionId;
             $check->created_at = Carbon::now();
         }
+
+        $check->user_id ??= $userId ?? Post::query()->whereKey($postId)->value('user_id');
 
         return $check;
     }

@@ -83,6 +83,19 @@ class LocalPhoneNumbersTest extends TestCase
     }
 
     #[Test]
+    public function a_local_number_written_with_letters_for_zeros_is_held()
+    {
+        $this->setting('fof-anti-spam.content-filter.detect_local_phones', true);
+
+        $post = $this->freshUserPosts('Transfer belum masuk dapat ditanyakan melalui O857 7OOO O217 atau Halo 1500888.');
+
+        $this->assertFalse((bool) $post->is_approved);
+
+        $flag = Flag::where('post_id', $post->id)->where('type', 'spam')->firstOrFail();
+        $this->assertStringContainsString('0857 7000 0217', $flag->reason_detail);
+    }
+
+    #[Test]
     public function local_numbers_are_not_looked_for_when_phone_numbers_are_not()
     {
         $this->setting('fof-anti-spam.content-filter.detect_local_phones', true);
