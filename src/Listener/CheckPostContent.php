@@ -147,7 +147,7 @@ class CheckPostContent extends AbstractContentCheck
             // Readers may have seen a published post, and replied to it.
             'can_hide' => (! $post->exists && $post->is_approved !== false) || $waiting,
         ] + $context);
-        $held = $judge && ! $post->exists && $this->shouldHold($post, $result);
+        $held = $judge && ! $post->exists && $this->shouldHold($post, $result, $context);
 
         if ($held) {
             $this->unapprove($post);
@@ -240,13 +240,42 @@ class CheckPostContent extends AbstractContentCheck
         }
     }
 
-    protected function shouldHold(Post $post, AnalysisResult $result): bool
+    /**
+     * @param array<string, mixed> $context
+     */
+    protected function shouldHold(Post $post, AnalysisResult $result, array $context): bool
     {
         if (! $this->config->get('ai_hold') || ! $this->config->get('auto_unapprove') || $post->is_approved === false) {
             return false;
         }
 
-        return $result->getTotalScore() + (int) $this->judgement->detector()?->score() >= (int) $this->config->get('spam_threshold');
+        return $result->getTotalScore() + (int) $this->judgement->detector()?->maxScore($context) >= (int) $this->config->get('spam_threshold');
+    }
+
+    /**
+     * @return array{0: int, 1: bool} What the other detectors scored, and whether the post was
+     *                                held for following a held one.
+     */
+    protected function splitFollowUp(AnalysisResult $result): array
+    {
+        $evidence = 0;
+        $followUp = false;
+
+        foreach ($result->getDetectorScores() as $score) {
+            if (($score->getMetadata()['detector'] ?? null) === 'held_before') {
+                $followUp = true;
+            } else {
+                $evidence += $score->getScore();
+            }
+        }
+
+        return [min(100, $evidence), $followUp];
+    }
+
+    protected function wouldAct(int $score): bool
+    {
+        return ($score >= (int) $this->config->get('flag_threshold') && $this->config->get('auto_flag'))
+            || ($score >= (int) $this->config->get('spam_threshold') && $this->config->get('auto_unapprove'));
     }
 
     /**
@@ -255,13 +284,19 @@ class CheckPostContent extends AbstractContentCheck
     protected function recordCheck(Post $post, array $pending): void
     {
         $result = $pending['result'];
-        $check = PostCheck::forPost($post->id, $post->discussion_id);
+        $check = PostCheck::forPost($post->id, $post->discussion_id, $post->user_id);
         $check->rules_score = $result->getTotalScore();
         $check->held = $check->held || $pending['held'];
 
         // As analyzePost(): a zero score takes no action, even with a threshold of 0.
         if ($result->getTotalScore() > 0 && ($result->shouldFlag() || $result->shouldUnapprove())) {
-            $check->markCaught(PostCheck::CAUGHT_BY_RULES);
+            [$evidence, $followUp] = $this->splitFollowUp($result);
+
+            if ($evidence > 0 && $this->wouldAct($evidence)) {
+                $check->markCaught(PostCheck::CAUGHT_BY_RULES);
+            } elseif ($followUp) {
+                $check->markCaught(PostCheck::CAUGHT_BY_FOLLOW_UP);
+            }
         }
 
         if ($pending['judge']) {

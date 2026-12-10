@@ -53,6 +53,8 @@ class AiTagCountTest extends TestCase
     #[Test]
     public function a_discussion_the_verdict_hides_after_it_started_is_no_longer_counted_in_its_tags()
     {
+        // Published first, so its tags count it until the verdict hides it.
+        $this->setting('fof-anti-spam.content-filter.ai_hold', false);
         $this->app()->getContainer()->make(Cache::class)->flush();
         SpamCheck::fake([['spam' => true, 'confidence' => 92, 'reason' => 'Advertises an online casino.']]);
 

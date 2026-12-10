@@ -11,11 +11,13 @@
 
 namespace FoF\AntiSpam\ContentFilter\Detectors;
 
+use Carbon\Carbon;
 use Flarum\Ai\Ai;
 use Flarum\Ai\ContentFilter as ProviderContentFilter;
 use Flarum\Ai\Exception\UnavailableException;
 use Flarum\Ai\Features\FeatureCall;
 use Flarum\Discussion\Discussion;
+use Flarum\Post\Post;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\User\User;
 use FoF\AntiSpam\Ai\SpamCheck;
@@ -23,7 +25,9 @@ use FoF\AntiSpam\ContentFilter\AbstractDetector;
 use FoF\AntiSpam\ContentFilter\ConfigurationManager;
 use FoF\AntiSpam\ContentFilter\ExpensiveDetector;
 use FoF\AntiSpam\ContentFilter\SpamScore;
+use FoF\AntiSpam\Model\PostCheck;
 use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Laravel\Ai\Exceptions\FailoverableException;
 use Laravel\Ai\Responses\StructuredAgentResponse;
 
@@ -35,7 +39,9 @@ class AiDetector extends AbstractDetector implements ExpensiveDetector
 {
     public const string FEATURE = 'fof-anti-spam.content-check';
 
-    public const int DEFAULT_SCORE = 30;
+    public const int DEFAULT_SCORE = 50;
+
+    public const int DEFAULT_HIDE_CONFIDENCE = 90;
 
     /**
      * Titles and profile fields are judged while they save, as are posts on the sync queue, so a
@@ -51,6 +57,11 @@ class AiDetector extends AbstractDetector implements ExpensiveDetector
     private const int REASON_LENGTH = 300;
 
     /**
+     * The author's counts stop here, so a spam wave's accounts send alike prompts.
+     */
+    private const int MAX_AUTHOR_COUNT = 10;
+
+    /**
      * Calls made as the forum skip flarum/ai's per-member limits, so without a cap of its own one
      * account editing in a loop could spend the feature's whole daily limit, turning the check
      * off for everyone else.
@@ -58,7 +69,8 @@ class AiDetector extends AbstractDetector implements ExpensiveDetector
     public const int CALLS_PER_ACCOUNT_PER_HOUR = 20;
 
     /**
-     * A spam wave posts the same text from many accounts.
+     * A spam wave posts the same text from many new accounts, whose figures in the prompt are
+     * mostly alike.
      */
     private const int VERDICT_CACHE_SECONDS = 3600;
 
@@ -81,7 +93,7 @@ class AiDetector extends AbstractDetector implements ExpensiveDetector
 
     public function isEnabled(): bool
     {
-        return parent::isEnabled() && $this->score() > 0 && $this->call()->available();
+        return parent::isEnabled() && $this->maxScore() > 0 && $this->call()->available();
     }
 
     public function analyze(string $content, User $user, array $context = []): SpamScore
@@ -104,7 +116,7 @@ class AiDetector extends AbstractDetector implements ExpensiveDetector
         }
 
         return new SpamScore(
-            score: $this->score(),
+            score: $this->scoreFor($verdict, $context),
             reasons: [self::reason($verdict)],
             metadata: [
                 'detector' => 'ai',
@@ -140,7 +152,7 @@ class AiDetector extends AbstractDetector implements ExpensiveDetector
      */
     public function judge(string $text, User $user, array $context): ?array
     {
-        $prompt = $this->prompt($text, $context, $this->discussion($context));
+        $prompt = $this->prompt($text, $context, $this->discussion($context), $user);
         $cacheKey = 'fof-anti-spam.ai.verdict.'.hash('sha256', $prompt);
         $verdict = $this->cache->get($cacheKey);
 
@@ -193,14 +205,15 @@ class AiDetector extends AbstractDetector implements ExpensiveDetector
 
         $verdict = $response->toArray();
 
-        // Not every gateway holds the model to the schema.
-        if (! is_bool($verdict['spam'] ?? null) || ! is_numeric($verdict['confidence'] ?? null) || ! is_string($verdict['reason'] ?? null)) {
+        // Not every gateway holds the model to the schema, and a sure enough verdict hides content.
+        if (! is_bool($verdict['spam'] ?? null) || ! is_numeric($verdict['confidence'] ?? null) || ! is_string($verdict['reason'] ?? null)
+            || $verdict['confidence'] < 0 || $verdict['confidence'] > 100) {
             return null;
         }
 
         return [
             'spam' => $verdict['spam'],
-            'confidence' => max(0, min(100, (int) $verdict['confidence'])),
+            'confidence' => (int) $verdict['confidence'],
             'reason' => $this->oneLine($verdict['reason']),
         ];
     }
@@ -254,7 +267,7 @@ class AiDetector extends AbstractDetector implements ExpensiveDetector
         }
 
         foreach ($thresholds as $threshold) {
-            if ($soFar < $threshold && $soFar + $this->score() >= $threshold) {
+            if ($soFar < $threshold && $soFar + $this->maxScore($context) >= $threshold) {
                 return true;
             }
         }
@@ -286,7 +299,7 @@ class AiDetector extends AbstractDetector implements ExpensiveDetector
      *
      * @param array<string, mixed> $context
      */
-    protected function prompt(string $text, array $context, ?Discussion $discussion): string
+    protected function prompt(string $text, array $context, ?Discussion $discussion, User $user): string
     {
         $payload = [
             'forum' => array_filter([
@@ -295,6 +308,7 @@ class AiDetector extends AbstractDetector implements ExpensiveDetector
             ]),
             'moderator_language' => $this->settings->get('default_locale') ?: 'en',
             'kind' => $this->kind($context),
+            'author' => $this->author($this->authorOf($user, $context), $context['post_id'] ?? null),
         ];
 
         if (($context['type'] ?? null) === 'post' && $discussion !== null) {
@@ -309,6 +323,92 @@ class AiDetector extends AbstractDetector implements ExpensiveDetector
         $payload['text'] = mb_strlen($text) > self::MAX_TEXT_LENGTH ? mb_substr($text, 0, self::MAX_TEXT_LENGTH).'…' : $text;
 
         return json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * What the forum knows of the account, in bands and small counts: enough to tell a new account
+     * posting in bulk from a member, without anything that identifies it.
+     *
+     * @return array{account_age: string, posts_in_last_hour: int, earlier_posts_caught_as_spam: int}
+     */
+    protected function author(User $user, mixed $postId): array
+    {
+        $joined = $user->joined_at;
+        $hours = $joined === null ? null : $joined->diffInHours(Carbon::now(), true);
+
+        $age = match (true) {
+            $hours === null => 'unknown',
+            $hours < 1 => 'under an hour',
+            $hours < 24 => 'under a day',
+            $hours < 24 * 7 => 'under a week',
+            $hours < 24 * 30 => 'under a month',
+            $hours < 24 * 365 => 'under a year',
+            default => 'over a year',
+        };
+
+        $recent = $this->countUpToCap(Post::query()
+            ->where('user_id', $user->id)
+            ->where('type', 'comment')
+            ->whereNotExists($this->privateDiscussion('posts.discussion_id'))
+            ->where('created_at', '>=', Carbon::now()->subHour())
+            ->select('id')
+            ->toBase());
+
+        // Not members' reports, nor the model's own verdicts until a moderator confirms them: other
+        // members could steer either. Catches a moderator overturned were mistakes.
+        $caught = $this->countUpToCap(PostCheck::query()
+            ->where('anti_spam_post_checks.user_id', $user->id)
+            ->where(fn ($query) => $query
+                ->where(fn ($query) => $query
+                    ->where('anti_spam_post_checks.caught_by', PostCheck::CAUGHT_BY_RULES)
+                    ->where(fn ($query) => $query->whereNull('anti_spam_post_checks.outcome')->orWhere('anti_spam_post_checks.outcome', '!=', PostCheck::OUTCOME_OVERTURNED)))
+                ->orWhere(fn ($query) => $query
+                    ->where('anti_spam_post_checks.caught_by', PostCheck::CAUGHT_BY_AI)
+                    ->where('anti_spam_post_checks.outcome', PostCheck::OUTCOME_CONFIRMED)))
+            ->whereNotExists($this->privateDiscussion('anti_spam_post_checks.discussion_id'))
+            ->when(is_numeric($postId), fn ($query) => $query->where('anti_spam_post_checks.post_id', '!=', (int) $postId))
+            ->select('anti_spam_post_checks.id')
+            ->toBase());
+
+        return [
+            'account_age' => $age,
+            'posts_in_last_hour' => $recent,
+            'earlier_posts_caught_as_spam' => $caught,
+        ];
+    }
+
+    /**
+     * Someone allowed to edit others' posts may be the one sending it.
+     *
+     * @param array<string, mixed> $context
+     */
+    protected function authorOf(User $user, array $context): User
+    {
+        $authorId = $context['author_id'] ?? null;
+
+        if (! is_numeric($authorId) || (int) $authorId === $user->id) {
+            return $user;
+        }
+
+        return User::query()->find((int) $authorId) ?? $user;
+    }
+
+    protected function countUpToCap(QueryBuilder $query): int
+    {
+        return $query->newQuery()->fromSub($query->limit(self::MAX_AUTHOR_COUNT), 'capped')->count();
+    }
+
+    /**
+     * Private discussions are never sent, so neither are counts that include them. One held for
+     * approval is private too, but only until a moderator decides, and holding is what's counted.
+     */
+    protected function privateDiscussion(string $column): \Closure
+    {
+        return fn (QueryBuilder $query) => $query->selectRaw('1')
+            ->from('discussions')
+            ->whereColumn('discussions.id', $column)
+            ->where('discussions.is_private', true)
+            ->where('discussions.is_approved', true);
     }
 
     /**
@@ -345,6 +445,87 @@ class AiDetector extends AbstractDetector implements ExpensiveDetector
         $value = $this->config->get('ai_score');
 
         return $value === null || $value === '' ? self::DEFAULT_SCORE : (int) $value;
+    }
+
+    /**
+     * @param array{spam: bool, confidence: int, reason: string} $verdict
+     * @param array<string, mixed> $context
+     */
+    public function scoreFor(array $verdict, array $context): int
+    {
+        if (! $verdict['spam']) {
+            return 0;
+        }
+
+        $sure = $this->hideConfidence();
+
+        return $sure > 0 && $verdict['confidence'] >= $sure ? $this->maxScore($context) : $this->plainScore($context);
+    }
+
+    /**
+     * The most any verdict on this content can add. A score of 0 turns the check off, however
+     * sure the model is.
+     *
+     * @param array<string, mixed> $context
+     */
+    public function maxScore(array $context = ['type' => 'post']): int
+    {
+        $score = $this->score();
+
+        if ($score <= 0 || $this->hideConfidence() <= 0 || ! $this->mayEscalate($context)) {
+            return $this->plainScore($context);
+        }
+
+        return max($score, (int) $this->config->get('spam_threshold'));
+    }
+
+    /**
+     * The score, kept below the spam threshold where another member wrote part of what the model
+     * reads: a reply is sent with its discussion's title, and a renamed title hides other members'
+     * replies with it. There the AI alone only ever flags.
+     *
+     * @param array<string, mixed> $context
+     */
+    protected function plainScore(array $context): int
+    {
+        $score = $this->score();
+        $type = $context['type'] ?? null;
+
+        if ($type === 'discussion_title' || ($type === 'post' && ! $this->mayEscalate($context))) {
+            return min($score, max(0, (int) $this->config->get('spam_threshold') - 1));
+        }
+
+        return $score;
+    }
+
+    /**
+     * Whether a sure verdict may count for the spam threshold. Not on a profile field, saved while
+     * the member waits, nor where another member wrote part of the prompt.
+     *
+     * @param array<string, mixed> $context
+     */
+    protected function mayEscalate(array $context): bool
+    {
+        if (($context['type'] ?? null) !== 'post') {
+            return false;
+        }
+
+        // Without a discussion yet, the post opens one.
+        if (! isset($context['discussion_id'])) {
+            return true;
+        }
+
+        $authorId = $context['author_id'] ?? null;
+        $startedBy = $this->discussion($context)?->user_id;
+
+        return $authorId !== null && $startedBy !== null && (int) $startedBy === (int) $authorId;
+    }
+
+    protected function hideConfidence(): int
+    {
+        $value = $this->config->get('ai_hide_confidence');
+
+        return $value === null || $value === '' ? self::DEFAULT_HIDE_CONFIDENCE : (int) $value;
     }
 
     public function getName(): string

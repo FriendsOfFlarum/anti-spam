@@ -53,7 +53,8 @@ class AiHoldTest extends ConsoleTestCase
                 ['id' => 4, 'username' => 'old_user', 'email' => 'old@machine.local', 'is_email_confirmed' => 1, 'joined_at' => Carbon::now()->subYear(), 'comment_count' => 100],
             ],
             Discussion::class => [
-                ['id' => 1, 'title' => 'Choosing a bike', 'created_at' => Carbon::now()->subYear(), 'user_id' => 1, 'first_post_id' => 1, 'comment_count' => 1, 'is_approved' => 1],
+                // Started by the new member, so the AI's word alone may hide their replies in it.
+                ['id' => 1, 'title' => 'Choosing a bike', 'created_at' => Carbon::now()->subYear(), 'user_id' => 3, 'first_post_id' => 1, 'comment_count' => 1, 'is_approved' => 1],
             ],
             Post::class => [
                 ['id' => 1, 'discussion_id' => 1, 'user_id' => 1, 'type' => 'comment', 'content' => '<t><p>Which bike?</p></t>', 'number' => 1, 'created_at' => Carbon::now()->subYear(), 'is_approved' => 1],
@@ -186,7 +187,8 @@ class AiHoldTest extends ConsoleTestCase
     #[Test]
     public function nothing_waits_when_the_verdict_could_only_flag()
     {
-        $this->hold(AiDetector::DEFAULT_SCORE);
+        $this->hold(30);
+        $this->setting('fof-anti-spam.content-filter.ai_hide_confidence', 0);
         $seen = [];
         $this->fakeWatching(self::SPAM, $seen);
 
@@ -200,6 +202,7 @@ class AiHoldTest extends ConsoleTestCase
     #[Test]
     public function without_the_hold_a_new_post_the_verdict_carries_over_the_threshold_is_hidden_afterwards()
     {
+        $this->setting('fof-anti-spam.content-filter.ai_hold', false);
         $this->setting('fof-anti-spam.content-filter.ai_score', 50);
         $seen = [];
         $this->fakeWatching(self::SPAM, $seen);

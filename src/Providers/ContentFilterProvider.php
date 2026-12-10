@@ -16,6 +16,7 @@ use Flarum\Foundation\Config;
 use FoF\AntiSpam\ContentFilter\Analyzer;
 use FoF\AntiSpam\ContentFilter\ConfigurationManager;
 use FoF\AntiSpam\ContentFilter\Detectors\EmailDetector;
+use FoF\AntiSpam\ContentFilter\Detectors\HeldBeforeDetector;
 use FoF\AntiSpam\ContentFilter\Detectors\PatternDetector;
 use FoF\AntiSpam\ContentFilter\Detectors\PhoneDetector;
 use FoF\AntiSpam\ContentFilter\Detectors\PostBurstDetector;
@@ -51,6 +52,7 @@ class ContentFilterProvider extends AbstractServiceProvider
             $analyzer->addDetector($container->make(PatternDetector::class));
             $analyzer->addDetector($container->make(PostBurstDetector::class));
             $analyzer->addDetector($container->make(RepeatedPostDetector::class));
+            $analyzer->addDetector($container->make(HeldBeforeDetector::class));
 
             return $analyzer;
         });

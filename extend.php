@@ -139,14 +139,16 @@ return [
         ->default('fof-anti-spam.content-filter.burst_post_count', ContentFilter\Detectors\PostBurstDetector::DEFAULT_POSTS)
         ->default('fof-anti-spam.content-filter.burst_minutes', ContentFilter\Detectors\PostBurstDetector::DEFAULT_MINUTES)
         ->default('fof-anti-spam.content-filter.detect_repeats', true)
+        ->default('fof-anti-spam.content-filter.hold_after_catch', true)
         // Empty means no domain is held, which is the behaviour that shipped.
         ->default('fof-anti-spam.content-filter.held_email_domains', '')
         ->default('fof-anti-spam.content-filter.blocked_words', '')
         ->default('fof-anti-spam.content-filter.advanced_block_patterns', '[]')
         // Below spam_threshold, so the AI's word alone flags a post for a moderator but does
-        // not hide it.
+        // not hide it, unless the model is at least ai_hide_confidence sure.
         ->default('fof-anti-spam.content-filter.ai_score', ContentFilter\Detectors\AiDetector::DEFAULT_SCORE)
-        ->default('fof-anti-spam.content-filter.ai_hold', false),
+        ->default('fof-anti-spam.content-filter.ai_hide_confidence', ContentFilter\Detectors\AiDetector::DEFAULT_HIDE_CONFIDENCE)
+        ->default('fof-anti-spam.content-filter.ai_hold', true),
 
     (new Extend\ServiceProvider())
         ->register(Providers\SfsProvider::class)

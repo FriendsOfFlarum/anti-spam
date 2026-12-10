@@ -194,6 +194,53 @@ class PhoneDetector extends AbstractDetector
     protected const int MIN_CUED_DIGITS = 10;
 
     /**
+     * Real digits a run of groups needs before a group of letters in it is read as digits.
+     */
+    protected const int MIN_UNMASK_DIGITS = 6;
+
+    /**
+     * Reads `O o I l` as the digits they imitate, in a group with a real digit (`O8577OOOO217`)
+     * and in a group of two or more of them among digit groups (`0857 OOOO 0217`). One ASCII
+     * byte for another: the extractors compare offsets across the two stripped forms.
+     *
+     * Each run of groups is matched once and its ends checked here, not by a lookahead that
+     * would make the engine read the rest of the run again from every later group.
+     */
+    public static function unmaskDigits(string $content): string
+    {
+        $result = preg_replace_callback(
+            '~(?<![\p{L}\p{M}\p{N}_])[\p{Nd}OoIl]++(?:[\p{Zs}\p{Pd}.][\p{Nd}OoIl]++)*+~u',
+            function (array $match) use ($content) {
+                [$run, $offset] = $match[0];
+
+                // A last group glued to a word is part of the word (`0217 or`).
+                if (preg_match('~^[\p{L}\p{M}\p{N}_]~u', substr($content, $offset + strlen($run), 4))) {
+                    $run = preg_replace('~[\p{Zs}\p{Pd}.]?+[\p{Nd}OoIl]++$~u', '', $run) ?? $run;
+                }
+
+                $digits = preg_match_all('~\p{Nd}~u', $run);
+                $unmasked = preg_replace_callback(
+                    '~[\p{Nd}OoIl]++~u',
+                    fn (array $group) => preg_match('~\p{Nd}~u', $group[0]) || ($digits >= self::MIN_UNMASK_DIGITS && strlen($group[0]) >= 2)
+                        ? strtr($group[0], 'OoIl', '0011')
+                        : $group[0],
+                    $run
+                );
+
+                return $unmasked.substr($match[0][0], strlen($run));
+            },
+            $content,
+            flags: PREG_OFFSET_CAPTURE
+        );
+
+        if ($result === null) {
+            throw new \RuntimeException('Phone number pattern failed: '.preg_last_error_msg());
+        }
+
+        return $result;
+    }
+
+    /**
      * Extract every phone number from content that has already had its formatting stripped.
      *
      * @return array<string> The matched numbers, in the order they appear.
@@ -480,8 +527,8 @@ class PhoneDetector extends AbstractDetector
         }
 
         // Strip formatting but preserve numbers
-        $cleanContent = $this->stripFormatting($content);
-        $lines = $this->stripFormatting($content, keepLineBreaks: true);
+        $cleanContent = self::unmaskDigits($this->stripFormatting($content));
+        $lines = self::unmaskDigits($this->stripFormatting($content, keepLineBreaks: true));
 
         $international = self::matchInternational($cleanContent);
 

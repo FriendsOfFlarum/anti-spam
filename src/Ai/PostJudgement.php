@@ -87,7 +87,7 @@ class PostJudgement
             return;
         }
 
-        $check = PostCheck::forPost($post->id, $post->discussion_id);
+        $check = PostCheck::forPost($post->id, $post->discussion_id, $post->user_id);
 
         // Its author hid it while it waited. Restored, it is published by the sweep.
         if ($check->held && $post->hidden_at !== null) {
@@ -106,6 +106,7 @@ class PostJudgement
                     'type' => 'post',
                     'post_id' => $post->id,
                     'discussion_id' => $post->discussion_id,
+                    'author_id' => $post->user_id,
                     'opening_post' => $post->number === 1,
                 ]);
             } catch (Throwable $e) {
@@ -195,7 +196,11 @@ class PostJudgement
             $check->ai_verdict = PostCheck::VERDICT_UNANSWERED;
         }
 
-        $total = min(100, $rulesScore + ($spam ? (int) $this->detector()?->score() : 0));
+        $total = min(100, $rulesScore + ($verdict === null ? 0 : (int) $this->detector()?->scoreFor($verdict, [
+            'type' => 'post',
+            'discussion_id' => $post->discussion_id,
+            'author_id' => $post->user_id,
+        ])));
         [$flag, $unapprove] = $this->actions($total);
         // Something else already holding the post leaves the verdict nothing to hide.
         $unapprove = $unapprove && $canHide && ($post->is_approved || $waiting);
@@ -212,6 +217,11 @@ class PostJudgement
         if ($unapprove) {
             if ($post->is_approved) {
                 $this->unapprove($post);
+            }
+
+            // With spam flags off, as flarum/approval flags what it holds, so moderators see it.
+            if (! Flag::query()->where('post_id', $post->id)->whereIn('type', ['spam', 'approval'])->exists()) {
+                $this->approvalFlag($post);
             }
         } elseif ($waiting) {
             $this->approve($post);
@@ -266,6 +276,15 @@ class PostJudgement
         $flag->save();
 
         $this->events->dispatch(new PostWasFlaggedAsSpam($post, $total, $line));
+    }
+
+    protected function approvalFlag(Post $post): void
+    {
+        $flag = new Flag();
+        $flag->type = 'approval';
+        $flag->post_id = $post->id;
+        $flag->created_at = Carbon::now();
+        $flag->save();
     }
 
     /**

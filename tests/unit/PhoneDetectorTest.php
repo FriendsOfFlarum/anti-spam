@@ -339,4 +339,57 @@ class PhoneDetectorTest extends TestCase
 
         $this->assertSame(['62815 993 3929'], PhoneDetector::extractCuedPhoneNumbers($content));
     }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function maskedDigits(): iterable
+    {
+        yield 'capital O' => ['hubungi BCA O8577OOOO217 untuk', 'hubungi BCA 085770000217 untuk'];
+        yield 'capital O, grouped' => ['melalui O857 7OOO O217 atau', 'melalui 0857 7000 0217 atau'];
+        yield 'lower-case o and l' => ['+62 8l5 99o3 3929', '+62 815 9903 3929'];
+        yield 'capital I' => ['Call +44 2O7 946 O9I8', 'Call +44 207 946 0918'];
+        yield 'a group all in letters' => ['melalui 0857 OOOO 0217 atau', 'melalui 0857 0000 0217 atau'];
+        yield 'a group all in letters, before a word starting with o' => ['Call 0857 OOOO 0217 or WhatsApp', 'Call 0857 0000 0217 or WhatsApp'];
+        yield 'letters only counted where the real digits are enough' => ['Rooms 1O1 1O2 lOO', 'Rooms 101 102 lOO'];
+        yield 'en dashes' => ["0857\u{2013}OOOO\u{2013}0217", "0857\u{2013}0000\u{2013}0217"];
+        yield 'groups all in letters' => ['+62 8OO OOOO 1234', '+62 800 0000 1234'];
+    }
+
+    #[Test]
+    #[DataProvider('maskedDigits')]
+    public function it_reads_letters_written_for_digits_as_digits(string $content, string $expected): void
+    {
+        $this->assertSame($expected, PhoneDetector::unmaskDigits($content));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function wordsWithoutDigits(): iterable
+    {
+        yield 'words' => ['Oil, I and lOO are words'];
+        yield 'a digit inside a word' => ['H2O and COVID19 and l33t'];
+        yield 'mixed with other letters' => ['Order AB12O34'];
+        yield 'a word among few digits' => ['Room 101 lOO and 12'];
+        yield 'a single letter among digits' => ['Call 0812 3456 I said 7890'];
+        yield 'a group glued to a word' => ['Call 0857 7000 Ollie'];
+    }
+
+    #[Test]
+    #[DataProvider('wordsWithoutDigits')]
+    public function it_leaves_words_alone(string $content): void
+    {
+        $this->assertSame($content, PhoneDetector::unmaskDigits($content));
+    }
+
+    #[Test]
+    public function a_long_run_of_groups_is_read_in_linear_time(): void
+    {
+        $content = str_repeat('1 ', 30000).'x';
+
+        $start = microtime(true);
+        PhoneDetector::unmaskDigits($content);
+        $this->assertLessThan(0.5, microtime(true) - $start);
+    }
 }
