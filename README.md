@@ -108,8 +108,8 @@ individual email addresses or setting confidence and frequency thresholds requir
 
 **Checks start after the first successful download.** When you save offline mode, Flarum's
 [scheduler](https://docs.flarum.org/scheduler/) starts the first download on its next run,
-usually within a minute. It retries hourly until the first download succeeds, then updates
-the lists daily. If more than two days pass without a successful update, hourly retries resume.
+usually within a minute. It checks the lists hourly and downloads them once a day or sooner
+if the shared file goes missing. Failed downloads are retried on the next hourly check.
 
 The **StopForumSpam** tab shows the last update and warns if the lists are missing or more than
 two days old. If an update fails, your forum keeps using the last available lists.
