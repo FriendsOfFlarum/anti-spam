@@ -12,6 +12,7 @@
 namespace FoF\AntiSpam\Tests\integration;
 
 use Carbon\Carbon;
+use Flarum\Settings\DatabaseSettingsRepository;
 use Flarum\Testing\integration\ConsoleTestCase;
 use FoF\AntiSpam\Blocklist\BlocklistStore;
 use FoF\AntiSpam\Blocklist\LocalSfsLookup;
@@ -19,6 +20,7 @@ use FoF\AntiSpam\SfsMode;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\Psr7\Response;
+use Illuminate\Console\CommandMutex;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Filesystem\Factory;
@@ -89,7 +91,6 @@ class UpdateBlocklistsTest extends ConsoleTestCase
         $start = Carbon::now()->startOfMinute();
 
         $this->assertSame('* * * * *', $event->expression);
-        $this->assertTrue($event->withoutOverlapping);
         $this->assertTrue(Carbon::withTestNow($start, fn () => $event->filtersPass($container)));
         $this->assertStringContainsString('Unexpected response', $this->runCommand(['command' => self::COMMAND]));
         $this->assertFalse(Carbon::withTestNow($start->copy()->addMinutes(59), fn () => $event->filtersPass($container)));
@@ -99,7 +100,7 @@ class UpdateBlocklistsTest extends ConsoleTestCase
     #[Test]
     #[TestWith(['https://example.test', '51 11 * * *'])]
     #[TestWith(['https://other.example.test', '56 20 * * *'])]
-    public function the_daily_update_has_a_stable_time_per_forum_and_cannot_overlap(string $url, string $expression)
+    public function the_daily_update_has_a_stable_time_per_forum(string $url, string $expression)
     {
         $this->config('url', $url);
         $this->setting(SfsMode::SETTING, 'offline');
@@ -107,8 +108,59 @@ class UpdateBlocklistsTest extends ConsoleTestCase
 
         $event = $this->scheduledUpdate();
         $this->assertSame($expression, $event->expression);
-        $this->assertTrue($event->withoutOverlapping);
         $this->assertTrue($event->filtersPass($this->app()->getContainer()));
+    }
+
+    #[Test]
+    public function a_concurrent_update_skips_downloads_even_without_the_isolated_option()
+    {
+        $this->setting(SfsMode::SETTING, 'offline');
+        $http = $this->fakeDownloads(new Response(503));
+        $mutex = $this->app()->getContainer()->make(CommandMutex::class);
+        $command = $this->console()->find(self::COMMAND);
+
+        $this->assertTrue($mutex->create($command));
+        try {
+            $this->assertStringContainsString('already running', $this->runCommand(['command' => self::COMMAND]));
+            $this->assertCount(1, $http);
+            $this->assertFalse($mutex->create($command));
+        } finally {
+            $mutex->forget($command);
+        }
+
+        $this->assertStringContainsString('Unexpected response', $this->runCommand(['command' => self::COMMAND]));
+        $this->assertCount(0, $http);
+    }
+
+    #[Test]
+    public function publication_respects_a_revision_written_by_another_process_after_boot()
+    {
+        $this->setting(SfsMode::SETTING, 'offline');
+        $this->fakeDownloads(
+            $this->list('192.0.2.%d/32'),
+            $this->list('domain%d.test'),
+            $this->list('partial%d'),
+            $this->list('name%d'),
+        );
+        $container = $this->app()->getContainer();
+        $disk = $container->make(Factory::class)->disk(BlocklistStore::DISK);
+        $database = $container->make(DatabaseSettingsRepository::class);
+        $this->assertNull($container->make(BlocklistStore::class)->publishedAt());
+
+        try {
+            $disk->put('lists-1.json', 'previous');
+            $database->set(BlocklistStore::REVISION, json_encode([
+                'slot' => 1,
+                'hash' => hash('sha256', 'previous'),
+                'updatedAt' => Carbon::now()->timestamp,
+            ]));
+
+            $this->assertStringContainsString('updated', $this->runCommand(['command' => self::COMMAND]));
+            $this->assertSame('previous', $disk->get('lists-1.json'));
+            $this->assertSame(0, json_decode($database->get(BlocklistStore::REVISION), true)['slot']);
+        } finally {
+            (new Filesystem())->remove($this->tmpDir().'/storage/fof-anti-spam');
+        }
     }
 
     private function list(string $entry): Response

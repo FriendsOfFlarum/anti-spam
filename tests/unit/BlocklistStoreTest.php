@@ -14,6 +14,7 @@ namespace FoF\AntiSpam\Tests\unit;
 use Carbon\Carbon;
 use FilesystemIterator;
 use Flarum\Foundation\Paths;
+use Flarum\Settings\DatabaseSettingsRepository;
 use Flarum\Settings\MemoryCacheSettingsRepository;
 use Flarum\Settings\UninstalledSettingsRepository;
 use FoF\AntiSpam\Blocklist\BlocklistStore;
@@ -59,8 +60,10 @@ class BlocklistStoreTest extends TestCase
         $paths = new Paths(['base' => __DIR__, 'public' => __DIR__, 'storage' => $this->storage.'/'.$node]);
         $disks = $this->createStub(Factory::class);
         $disks->method('disk')->willReturn($disk ?? $this->disk);
+        $database = $this->createStub(DatabaseSettingsRepository::class);
+        $database->method('get')->willReturnCallback($this->settings->get(...));
 
-        return new BlocklistStore($paths, $files ?? new Filesystem(), $disks, $this->settings, new NullLogger());
+        return new BlocklistStore($paths, $files ?? new Filesystem(), $disks, $this->settings, $database, new NullLogger());
     }
 
     protected function tearDown(): void
@@ -148,11 +151,15 @@ class BlocklistStoreTest extends TestCase
     }
 
     #[Test]
-    public function a_failed_upload_keeps_the_previous_publication_available_to_new_servers()
+    public function a_partial_upload_keeps_the_previous_publication_available_to_new_servers()
     {
         $this->store->replace(self::LISTS);
         $disk = $this->createStub(FilesystemAdapter::class);
-        $disk->method('put')->willReturn(false);
+        $disk->method('put')->willReturnCallback(function (string $path, string $json) {
+            $this->disk->put($path, substr($json, 0, 10));
+
+            return false;
+        });
 
         try {
             $this->storeFor('scheduler', $disk)->replace(['domains' => ['other.test']] + self::LISTS);

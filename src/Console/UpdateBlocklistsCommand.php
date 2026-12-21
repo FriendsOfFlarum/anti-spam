@@ -17,12 +17,13 @@ use FoF\AntiSpam\Blocklist\BlocklistStore;
 use FoF\AntiSpam\SfsMode;
 use GuzzleHttp\Client;
 use GuzzleHttp\Psr7\Utils;
+use Illuminate\Contracts\Console\Isolatable;
 use Illuminate\Support\Str;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\IpUtils;
 use UnexpectedValueException;
 
-class UpdateBlocklistsCommand extends AbstractCommand
+class UpdateBlocklistsCommand extends AbstractCommand implements Isolatable
 {
     private const string BASE_URL = 'https://www.stopforumspam.com/downloads/';
 
@@ -40,6 +41,9 @@ class UpdateBlocklistsCommand extends AbstractCommand
         private LoggerInterface $log
     ) {
         parent::__construct();
+
+        // Manual runs and both schedules must acquire the same publication lock.
+        $this->getDefinition()->getOption('isolated')->setDefault(true);
     }
 
     protected function configure(): void

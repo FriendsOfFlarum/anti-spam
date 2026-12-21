@@ -207,7 +207,7 @@ return [
         ->command(Console\UpdateBlocklistsCommand::class)
         ->schedule(Console\UpdateBlocklistsCommand::class, function (ScheduledEvent $event): void {
             $offline = SfsMode::current(resolve(SettingsRepositoryInterface::class)) === SfsMode::Offline;
-            $event->when($offline)->withoutOverlapping();
+            $event->when($offline);
 
             $publishedAt = $offline ? resolve(Blocklist\BlocklistStore::class)->publishedAt() : null;
             if ($offline && ($publishedAt === null || $publishedAt->lt(Carbon::now('UTC')->subHours(48)))) {

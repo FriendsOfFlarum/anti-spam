@@ -13,6 +13,7 @@ namespace FoF\AntiSpam\Blocklist;
 
 use Carbon\Carbon;
 use Flarum\Foundation\Paths;
+use Flarum\Settings\DatabaseSettingsRepository;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Illuminate\Contracts\Filesystem\Factory;
 use League\Flysystem\Visibility;
@@ -37,6 +38,7 @@ class BlocklistStore
         private Filesystem $files,
         private Factory $disks,
         private SettingsRepositoryInterface $settings,
+        private DatabaseSettingsRepository $database,
         private LoggerInterface $log
     ) {
         $this->path = $paths->storage.'/fof-anti-spam-cache/blocklists.php';
@@ -49,8 +51,9 @@ class BlocklistStore
      */
     public function replace(array $lists): void
     {
-        // Write the inactive file first so an interrupted upload leaves the published lists intact.
-        $slot = 1 - ($this->revision()['slot'] ?? 0);
+        // Settings cached at boot can predate the lock. Read the current slot from
+        // the database and write to the other one so a failed upload leaves it intact.
+        $slot = 1 - ($this->revision($this->database)['slot'] ?? 0);
         $json = json_encode($lists, JSON_THROW_ON_ERROR);
         if (! $this->disks->disk(self::DISK)->put("lists-$slot.json", $json, Visibility::PRIVATE)) {
             throw new RuntimeException('Could not write StopForumSpam blocklists.');
@@ -66,7 +69,7 @@ class BlocklistStore
     /** The scheduler only needs the publication time, even on a host without a local copy. */
     public function publishedAt(): ?Carbon
     {
-        $revision = $this->revision();
+        $revision = $this->revision($this->settings);
 
         return $revision ? Carbon::createFromTimestampUTC($revision['updatedAt']) : null;
     }
@@ -86,9 +89,9 @@ class BlocklistStore
     }
 
     /** @return array{slot: int, hash: string, updatedAt: int}|null */
-    private function revision(): ?array
+    private function revision(SettingsRepositoryInterface $settings): ?array
     {
-        $revision = json_decode((string) $this->settings->get(self::REVISION), true);
+        $revision = json_decode((string) $settings->get(self::REVISION), true);
         if (! in_array($revision['slot'] ?? null, [0, 1], true)
             || ! is_string($revision['hash'] ?? null)
             || ! is_int($revision['updatedAt'] ?? null)) {
@@ -101,7 +104,7 @@ class BlocklistStore
     /** @return Snapshot|null */
     private function snapshot(): ?array
     {
-        $revision = $this->revision();
+        $revision = $this->revision($this->settings);
         if (! $revision) {
             return null;
         }
