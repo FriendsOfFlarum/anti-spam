@@ -148,6 +148,19 @@ class LookupHealthTest extends TestCase
     }
 
     #[Test]
+    public function blocklist_status_is_only_sent_to_the_admin_frontend()
+    {
+        $admin = ['authenticatedAs' => 1];
+        $forum = $this->send($this->request('GET', '/api', $admin));
+        $this->assertSame(200, $forum->getStatusCode());
+        $this->assertArrayNotHasKey('fof-anti-spam.blocklistsUpdatedAt', json_decode((string) $forum->getBody(), true)['data']['attributes']);
+
+        $page = $this->send($this->request('GET', '/admin', $admin));
+        $this->assertSame(200, $page->getStatusCode());
+        $this->assertStringContainsString('fof-anti-spam.blocklistsUpdatedAt', (string) $page->getBody());
+    }
+
+    #[Test]
     public function the_forum_payload_separates_reporting_from_checking()
     {
         $this->app();

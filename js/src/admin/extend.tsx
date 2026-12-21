@@ -1,9 +1,11 @@
 import app from 'flarum/admin/app';
 import Extend from 'flarum/common/extenders';
 import Link from 'flarum/common/components/Link';
+import type Mithril from 'mithril';
 import { default as commonExtend } from '../common/extend';
 import AntiSpamSettingsPage from './components/AntiSpamSettingsPage';
 import AiCatchSummary from './components/AiCatchSummary';
+import { SFS_MODE_SETTING, SfsMode } from './utils/sfsMode';
 
 // Initializers rather than the enabled list, which still names extensions that safe mode left out.
 const flagsEnabled = () => app.initializers.has('flarum-flags');
@@ -97,9 +99,20 @@ export default [
       label: app.translator.trans('fof-anti-spam.admin.settings.stopforumspam.reporting_heading'),
       description: app.translator.trans('fof-anti-spam.admin.settings.stopforumspam.api_key_text'),
     }))
+    .setting(() => ({
+      section: 'stopforumspam',
+      setting: SFS_MODE_SETTING,
+      type: 'select',
+      options: {
+        [SfsMode.Online]: app.translator.trans('fof-anti-spam.admin.settings.stopforumspam.mode_online'),
+        [SfsMode.Offline]: app.translator.trans('fof-anti-spam.admin.settings.stopforumspam.mode_offline'),
+        [SfsMode.Disabled]: app.translator.trans('fof-anti-spam.admin.settings.stopforumspam.mode_disabled'),
+      } satisfies Record<SfsMode, Mithril.Children>,
+      label: app.translator.trans('fof-anti-spam.admin.settings.stopforumspam.mode_label'),
+    }))
     .customSetting(
       function (this: AntiSpamSettingsPage) {
-        return this.lookupFailureWarning();
+        return this.sfsStatus();
       },
       0,
       'stopforumspam'
