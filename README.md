@@ -95,6 +95,29 @@ Checks new registrations against the [StopForumSpam database](https://www.stopfo
 the account is created. The check is synchronous — it is not queued — so an account cannot be created
 and used in the seconds before a background job would have run.
 
+Choose a mode on the **StopForumSpam** tab. **Online API** preserves the current lookup and
+reporting settings on upgrade. **Disabled** turns off checks, downloads and reporting.
+
+#### Offline blocklists
+
+Your forum checks registrations locally against [downloaded blocklists](https://www.stopforumspam.com/downloads).
+It sends no user data or spam reports to StopForumSpam, even if you have an API key saved.
+
+Offline checks are limited to IP ranges, email domains and username patterns. Checking
+individual email addresses or setting confidence and frequency thresholds requires **Online API**.
+
+**Checks start after the first successful download.** When you save offline mode, Flarum's
+[scheduler](https://docs.flarum.org/scheduler/) starts the first download on its next run,
+usually within a minute. If the download fails, it retries hourly. Once the lists are available,
+the scheduler updates them daily.
+
+The **StopForumSpam** tab shows the last update and warns if the lists are missing or more than
+two days old. If an update fails, your forum keeps using the previous lists.
+
+See the [StopForumSpam data licence](https://www.stopforumspam.com/license).
+
+#### Online API
+
 - **No API key is required to check registrations.** A key is only needed to submit spammers back to
   the database. Without one you still get listings, blacklists, the toxic domain, username and
   network wildcards, Tor exit node detection and confidence scoring
