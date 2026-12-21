@@ -112,7 +112,10 @@ usually within a minute. If the download fails, it retries hourly. Once the list
 the scheduler updates them daily.
 
 The **StopForumSpam** tab shows the last update and warns if the lists are missing or more than
-two days old. If an update fails, your forum keeps using the previous lists.
+two days old. If a daily update fails, your forum keeps using the previous lists and retries the next day.
+
+If you use multiple servers or containers, run one scheduler and make sure it shares persistent
+storage for `storage/fof-anti-spam` with all forum instances.
 
 See the [StopForumSpam data licence](https://www.stopforumspam.com/license).
 
