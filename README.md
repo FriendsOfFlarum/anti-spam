@@ -108,14 +108,16 @@ individual email addresses or setting confidence and frequency thresholds requir
 
 **Checks start after the first successful download.** When you save offline mode, Flarum's
 [scheduler](https://docs.flarum.org/scheduler/) starts the first download on its next run,
-usually within a minute. If the download fails, it retries hourly. Once the lists are available,
-the scheduler updates them daily.
+usually within a minute. It retries hourly until the first download succeeds, then updates
+the lists daily. If more than two days pass without a successful update, hourly retries resume.
 
 The **StopForumSpam** tab shows the last update and warns if the lists are missing or more than
-two days old. If a daily update fails, your forum keeps using the previous lists and retries the next day.
+two days old. If an update fails, your forum keeps using the last available lists.
 
-If you use multiple servers or containers, run one scheduler and make sure it shares persistent
-storage for `storage/fof-anti-spam` with all forum instances.
+If you use **multiple servers or containers**, run one scheduler. Mount the same persistent
+storage at `storage/fof-anti-spam` on all instances or configure a shared driver for the private
+Flarum disk `fof-anti-spam-blocklists`. Each server starts checking registrations once it can
+read the shared lists and keeps a local copy for outages.
 
 See the [StopForumSpam data licence](https://www.stopforumspam.com/license).
 
