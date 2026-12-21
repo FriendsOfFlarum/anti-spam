@@ -76,10 +76,15 @@ class ReportBlockedRegistrationTest extends TestCase
     }
 
     #[Test]
-    public function a_local_block_is_recorded_without_consulting_or_reporting_to_the_api()
+    public function switching_to_offline_blocks_locally_without_consulting_or_reporting_to_the_api()
     {
-        $this->setting(SfsMode::SETTING, 'offline');
         $this->setting('fof-anti-spam.sfs-lookup', false);
+        // The API middleware was built in online mode and is reused for the registration.
+        $this->assertSame(204, $this->send($this->request('POST', '/api/settings', [
+            'authenticatedAs' => 1,
+            'json' => [SfsMode::SETTING => 'offline'],
+        ]))->getStatusCode());
+
         $container = $this->app()->getContainer();
         $store = $container->make(BlocklistStore::class);
         $store->replace([

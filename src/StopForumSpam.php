@@ -14,13 +14,16 @@ namespace FoF\AntiSpam;
 use Carbon\Carbon;
 use Flarum\Settings\SettingsRepositoryInterface;
 use FoF\AntiSpam\Api\BasicFieldData;
+use FoF\AntiSpam\Api\SfsClient;
 use FoF\AntiSpam\Api\SfsLookupInterface;
+use FoF\AntiSpam\Blocklist\LocalSfsLookup;
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Support\Arr;
 
 class StopForumSpam
 {
-    public function __construct(protected SettingsRepositoryInterface $settings, protected Dispatcher $bus, protected SfsLookupInterface $lookup)
+    public function __construct(protected SettingsRepositoryInterface $settings, protected Dispatcher $bus, protected Container $container)
     {
     }
 
@@ -33,10 +36,16 @@ class StopForumSpam
     /** Offline mode checks local lists independently of the online lookup setting. */
     public function lookupEnabled(): bool
     {
+        return $this->lookupClass() !== null;
+    }
+
+    /** @return class-string<SfsLookupInterface>|null */
+    private function lookupClass(): ?string
+    {
         return match (SfsMode::current($this->settings)) {
-            SfsMode::Online => (bool) $this->settings->get('fof-anti-spam.sfs-lookup'),
-            SfsMode::Offline => true,
-            SfsMode::Disabled => false,
+            SfsMode::Online => $this->settings->get('fof-anti-spam.sfs-lookup') ? SfsClient::class : null,
+            SfsMode::Offline => LocalSfsLookup::class,
+            SfsMode::Disabled => null,
         };
     }
 
@@ -54,11 +63,13 @@ class StopForumSpam
      */
     public function shouldPreventRegistration(?string $ip, ?string $email, ?string $username, ?string $provider = null, ?array $providerData = null): bool
     {
-        if (! $this->lookupEnabled()) {
+        // The middleware can outlive a change of mode.
+        $lookup = $this->lookupClass();
+        if ($lookup === null) {
             return false;
         }
 
-        $sfsResponse = $this->lookup->check($ip, $email, $username);
+        $sfsResponse = $this->container->make($lookup)->check($ip, $email, $username);
 
         if ($sfsResponse->success) {
             // Get frequency threshold (combined total across all enabled fields)
