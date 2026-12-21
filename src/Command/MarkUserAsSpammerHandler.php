@@ -26,6 +26,7 @@ use FoF\AntiSpam\Access\DeletePermissions;
 use FoF\AntiSpam\Event\MarkedUserAsSpammer;
 use FoF\AntiSpam\Job\ReportSpammerJob;
 use FoF\AntiSpam\Listener\RecordModerationOutcomes;
+use FoF\AntiSpam\SfsMode;
 use FoF\Masquerade\Answer;
 use Illuminate\Contracts\Events\Dispatcher as Events;
 use Illuminate\Contracts\Queue\Queue;
@@ -435,7 +436,7 @@ class MarkUserAsSpammerHandler
 
     protected function reportToStopForumSpam(User $user): void
     {
-        if (! $this->reportToSfs) {
+        if (! $this->reportToSfs || ! SfsMode::canReport($this->settings)) {
             return;
         }
 

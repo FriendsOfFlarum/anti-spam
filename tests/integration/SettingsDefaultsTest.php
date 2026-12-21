@@ -42,6 +42,7 @@ class SettingsDefaultsTest extends TestCase
         $keys = [
             // StopForumSpam
             'fof-anti-spam.regionalEndpoint',
+            'fof-anti-spam.sfsMode',
             'fof-anti-spam.sfs-lookup',
             'fof-anti-spam.username',
             'fof-anti-spam.ip',

@@ -12,10 +12,14 @@
 namespace FoF\AntiSpam\Tests\integration;
 
 use Carbon\Carbon;
+use Flarum\Settings\DatabaseSettingsRepository;
 use Flarum\Testing\integration\TestCase;
 use Flarum\User\User;
 use FoF\AntiSpam\Api\SfsClient;
+use FoF\AntiSpam\Job\ReportSpammerJob;
+use FoF\AntiSpam\SfsMode;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /**
  * Reporting a spammer used to scrape the address off their first post, so an account caught before
@@ -65,6 +69,43 @@ class ReportWithoutPostsTest extends TestCase
         $this->assertCount(1, $reports, 'The account should have been reported using its registration address');
         $this->assertEquals('203.0.113.9', $reports[0]['ip_addr']);
         $this->assertEquals('never_posted', $reports[0]['username']);
+    }
+
+    #[Test]
+    #[TestWith(['offline'])]
+    #[TestWith(['disabled'])]
+    #[TestWith(['invalid'])]
+    public function even_an_explicit_report_requires_online_mode(string $mode)
+    {
+        $this->setting(SfsMode::SETTING, $mode);
+        $this->setting(SfsClient::KEY, 'a-real-key');
+
+        $response = $this->send($this->request('GET', '/api', ['authenticatedAs' => 1]));
+        $options = json_decode((string) $response->getBody(), true)['data']['attributes']['fof-anti-spam'];
+        $this->assertFalse($options['stopforumspam']['canReport']);
+        $this->assertFalse($options['stopforumspam']['enabled']);
+        $this->assertFalse($options['default-options']['reportToSfs']);
+
+        $this->assertSame(200, $this->spamblock(5));
+        $this->assertSame([], $this->sfsReports());
+        $this->assertFalse($this->app()->getContainer()->resolved(SfsClient::class));
+    }
+
+    #[Test]
+    #[TestWith(['offline'])]
+    #[TestWith(['disabled'])]
+    #[TestWith(['invalid'])]
+    public function a_queued_report_rechecks_the_mode_even_if_the_worker_cached_online_settings(string $mode)
+    {
+        $this->setting(SfsClient::KEY, 'a-real-key');
+        $container = $this->app()->getContainer();
+        $job = new ReportSpammerJob('never_posted', 'never@machine.local', '203.0.113.9');
+
+        $this->assertSame('online', $container->make('flarum.settings')->get(SfsMode::SETTING));
+        $container->make(DatabaseSettingsRepository::class)->set(SfsMode::SETTING, $mode);
+        $container->call([$job, 'handle']);
+
+        $this->assertSame([], $this->sfsReports());
     }
 
     #[Test]

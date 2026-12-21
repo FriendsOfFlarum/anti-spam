@@ -12,8 +12,11 @@
 namespace FoF\AntiSpam\Job;
 
 use Flarum\Queue\AbstractJob;
+use Flarum\Settings\DatabaseSettingsRepository;
+use Flarum\Settings\DefaultSettingsRepository;
 use FoF\AntiSpam\Api\SfsClient;
-use FoF\AntiSpam\StopForumSpam;
+use FoF\AntiSpam\SfsMode;
+use Illuminate\Contracts\Container\Container;
 use Psr\Log\LoggerInterface;
 
 class ReportSpammerJob extends AbstractJob
@@ -22,14 +25,17 @@ class ReportSpammerJob extends AbstractJob
     {
     }
 
-    public function handle(StopForumSpam $sfs, SfsClient $client, LoggerInterface $log): void
+    public function handle(DatabaseSettingsRepository $database, Container $container, LoggerInterface $log): void
     {
-        if (! $sfs->canReport()) {
+        // A long-running worker may have cached the settings before the switch to offline.
+        $settings = new DefaultSettingsRepository($database, $container->make('flarum.settings.default'));
+
+        if (! SfsMode::canReport($settings)) {
             return;
         }
 
         try {
-            $client->report([
+            $container->make(SfsClient::class)->report([
                 'ip_addr' => $this->ipAddress,
                 'username' => $this->username,
                 'email' => $this->email,

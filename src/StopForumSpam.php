@@ -14,7 +14,6 @@ namespace FoF\AntiSpam;
 use Carbon\Carbon;
 use Flarum\Settings\SettingsRepositoryInterface;
 use FoF\AntiSpam\Api\BasicFieldData;
-use FoF\AntiSpam\Api\SfsClient;
 use FoF\AntiSpam\Api\SfsLookupInterface;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Support\Arr;
@@ -25,19 +24,20 @@ class StopForumSpam
     {
     }
 
-    /**
-     * Whether this forum can submit spammers back to StopForumSpam.
-     *
-     * Only submissions need an API key. Lookups — listings, blacklists, toxic domain and network
-     * wildcards, Tor detection, confidence scoring — all work without one, and are governed by the
-     * separate `sfs-lookup` setting. A forum with no key is still fully protected; it just cannot
-     * give anything back.
-     */
+    /** Reporting requires online mode and an API key, even when registration checks are off. */
     public function canReport(): bool
     {
-        $key = $this->settings->get(SfsClient::KEY);
+        return SfsMode::canReport($this->settings);
+    }
 
-        return $key !== null && ! empty($key);
+    /** Offline mode checks local lists independently of the online lookup setting. */
+    public function lookupEnabled(): bool
+    {
+        return match (SfsMode::current($this->settings)) {
+            SfsMode::Online => (bool) $this->settings->get('fof-anti-spam.sfs-lookup'),
+            SfsMode::Offline => true,
+            SfsMode::Disabled => false,
+        };
     }
 
     /**
@@ -49,15 +49,12 @@ class StopForumSpam
     }
 
     /**
-     * Validates against the StopForumSpam API. Returns a simple boolean indicating if based on the current
-     * extension settings this registration should be prevented or not.
-     *
-     * @return bool
+     * Apply the forum's blocking rules to the lookup results. Return false if the lookup fails.
+     * Before returning true, record the blocked registration and dispatch RegistrationWasBlocked.
      */
     public function shouldPreventRegistration(?string $ip, ?string $email, ?string $username, ?string $provider = null, ?array $providerData = null): bool
     {
-        // If we don't have sfs lookup enabled, we return false early.
-        if (! (bool) $this->settings->get('fof-anti-spam.sfs-lookup')) {
+        if (! $this->lookupEnabled()) {
             return false;
         }
 
