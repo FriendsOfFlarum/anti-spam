@@ -13,9 +13,9 @@ namespace FoF\AntiSpam\Blocklist;
 
 use Carbon\Carbon;
 use Flarum\Foundation\Paths;
-use Flarum\Settings\DatabaseSettingsRepository;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Illuminate\Contracts\Filesystem\Factory;
+use Illuminate\Database\ConnectionInterface;
 use League\Flysystem\Visibility;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
@@ -38,7 +38,7 @@ class BlocklistStore
         private Filesystem $files,
         private Factory $disks,
         private SettingsRepositoryInterface $settings,
-        private DatabaseSettingsRepository $database,
+        private ConnectionInterface $database,
         private LoggerInterface $log
     ) {
         $this->path = $paths->storage.'/fof-anti-spam-cache/blocklists.php';
@@ -51,9 +51,8 @@ class BlocklistStore
      */
     public function replace(array $lists): void
     {
-        // Settings cached at boot can predate the lock. Read the current slot from
-        // the database and write to the other one so a failed upload leaves it intact.
-        $slot = 1 - ($this->revision($this->database)['slot'] ?? 0);
+        // Write to the inactive slot so a failed upload leaves the current lists intact.
+        $slot = 1 - ($this->revision(fromPrimary: true)['slot'] ?? 0);
         $json = json_encode($lists, JSON_THROW_ON_ERROR);
         if (! $this->disks->disk(self::DISK)->put("lists-$slot.json", $json, Visibility::PRIVATE)) {
             throw new RuntimeException('Could not write StopForumSpam blocklists.');
@@ -69,7 +68,7 @@ class BlocklistStore
     /** Return the last publication time without contacting shared storage at startup. */
     public function publishedAt(): ?Carbon
     {
-        $revision = $this->revision($this->settings);
+        $revision = $this->revision();
 
         return $revision ? Carbon::createFromTimestampUTC($revision['updatedAt']) : null;
     }
@@ -77,7 +76,7 @@ class BlocklistStore
     /** Check the shared publication under the update lock, independently of this server's PHP cache. */
     public function needsUpdate(): bool
     {
-        $revision = $this->revision($this->database);
+        $revision = $this->revision(fromPrimary: true);
 
         // Compare by scheduler minute so download time does not push the next update back an hour.
         return $revision === null
@@ -100,9 +99,14 @@ class BlocklistStore
     }
 
     /** @return array{slot: int, hash: string, updatedAt: int}|null */
-    private function revision(SettingsRepositoryInterface $settings): ?array
+    private function revision(bool $fromPrimary = false): ?array
     {
-        $revision = json_decode((string) $settings->get(self::REVISION), true);
+        // Under the update lock, both cached settings and replicas can predate the last publication.
+        $value = $fromPrimary
+            ? $this->database->table('settings')->useWritePdo()->where('key', self::REVISION)->value('value')
+            : $this->settings->get(self::REVISION);
+
+        $revision = json_decode((string) $value, true);
         if (! in_array($revision['slot'] ?? null, [0, 1], true)
             || ! is_string($revision['hash'] ?? null)
             || ! is_int($revision['updatedAt'] ?? null)) {
@@ -115,7 +119,7 @@ class BlocklistStore
     /** @return Snapshot|null */
     private function snapshot(): ?array
     {
-        $revision = $this->revision($this->settings);
+        $revision = $this->revision();
         if (! $revision) {
             return null;
         }

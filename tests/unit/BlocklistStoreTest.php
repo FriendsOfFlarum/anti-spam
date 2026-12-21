@@ -16,13 +16,14 @@ use FilesystemIterator;
 use Flarum\Foundation\Paths;
 use Flarum\Settings\DatabaseSettingsRepository;
 use Flarum\Settings\MemoryCacheSettingsRepository;
-use Flarum\Settings\UninstalledSettingsRepository;
 use FoF\AntiSpam\Blocklist\BlocklistStore;
 use FoF\AntiSpam\Blocklist\LocalSfsLookup;
 use Illuminate\Contracts\Filesystem\Factory;
+use Illuminate\Database\SQLiteConnection;
 use Illuminate\Filesystem\FilesystemAdapter;
 use League\Flysystem\Filesystem as Flysystem;
 use League\Flysystem\InMemory\InMemoryFilesystemAdapter;
+use PDO;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -42,6 +43,7 @@ class BlocklistStoreTest extends TestCase
     private string $storage;
     private string $path;
     private FilesystemAdapter $disk;
+    private SQLiteConnection $database;
     private MemoryCacheSettingsRepository $settings;
     private BlocklistStore $store;
 
@@ -51,8 +53,17 @@ class BlocklistStoreTest extends TestCase
         $this->path = $this->storage.'/web/fof-anti-spam-cache/blocklists.php';
         $adapter = new InMemoryFilesystemAdapter();
         $this->disk = new FilesystemAdapter(new Flysystem($adapter), $adapter);
-        $this->settings = new MemoryCacheSettingsRepository(new UninstalledSettingsRepository());
+        $this->database = new SQLiteConnection($this->settingsDatabase());
+        $this->settings = new MemoryCacheSettingsRepository(new DatabaseSettingsRepository($this->database));
         $this->store = $this->storeFor('web');
+    }
+
+    private function settingsDatabase(): PDO
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)');
+
+        return $pdo;
     }
 
     private function storeFor(string $node, ?FilesystemAdapter $disk = null, ?Filesystem $files = null): BlocklistStore
@@ -60,10 +71,8 @@ class BlocklistStoreTest extends TestCase
         $paths = new Paths(['base' => __DIR__, 'public' => __DIR__, 'storage' => $this->storage.'/'.$node]);
         $disks = $this->createStub(Factory::class);
         $disks->method('disk')->willReturn($disk ?? $this->disk);
-        $database = $this->createStub(DatabaseSettingsRepository::class);
-        $database->method('get')->willReturnCallback($this->settings->get(...));
 
-        return new BlocklistStore($paths, $files ?? new Filesystem(), $disks, $this->settings, $database, new NullLogger());
+        return new BlocklistStore($paths, $files ?? new Filesystem(), $disks, $this->settings, $this->database, new NullLogger());
     }
 
     protected function tearDown(): void
@@ -148,6 +157,20 @@ class BlocklistStoreTest extends TestCase
 
         $this->assertSame($original, $this->store->read());
         $this->assertEquals($lastUpdate, $this->store->updatedAt());
+    }
+
+    #[Test]
+    public function a_lagging_replica_does_not_trigger_a_download_or_overwrite_the_active_file()
+    {
+        $this->store->replace(self::LISTS);
+        $original = $this->disk->get('lists-1.json');
+        $this->database->setReadPdo($this->settingsDatabase());
+
+        $this->assertFalse($this->store->needsUpdate());
+        $this->store->replace(['domains' => ['other.test']] + self::LISTS);
+
+        $this->assertSame($original, $this->disk->get('lists-1.json'));
+        $this->assertTrue($this->disk->exists('lists-0.json'));
     }
 
     #[Test]
