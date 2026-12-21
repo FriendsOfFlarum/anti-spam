@@ -114,6 +114,9 @@ if the shared file goes missing. Failed downloads are retried on the next hourly
 The **StopForumSpam** tab shows the last update and warns if the lists are missing or more than
 two days old. If an update fails, your forum keeps using the last available lists.
 
+Avoid clearing Flarum's cache during a blocklist update. Doing so can let a second update
+start before the first one finishes.
+
 If you use **multiple servers or containers**, run one scheduler. Run manual updates on the
 same instance unless all instances running updates share a cache that supports atomic locks.
 
