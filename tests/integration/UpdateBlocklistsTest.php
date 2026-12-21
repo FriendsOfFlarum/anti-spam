@@ -109,6 +109,20 @@ class UpdateBlocklistsTest extends ConsoleTestCase
     }
 
     #[Test]
+    public function downloads_request_plain_text_without_automatic_decompression()
+    {
+        $this->setting(SfsMode::SETTING, 'offline');
+        $http = $this->fakeDownloads(new Response(200, [
+            'Content-Type' => 'text/plain',
+            'Content-Encoding' => 'gzip',
+        ], 'compressed data'));
+
+        $this->assertStringContainsString('Unexpected response', $this->runCommand(['command' => self::COMMAND]));
+        $this->assertSame('identity', $http->getLastRequest()->getHeaderLine('Accept-Encoding'));
+        $this->assertFalse($http->getLastOptions()['decode_content']);
+    }
+
+    #[Test]
     public function oversized_or_repetitive_downloads_do_not_replace_the_lists()
     {
         $this->setting(SfsMode::SETTING, 'offline');

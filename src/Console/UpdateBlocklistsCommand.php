@@ -80,6 +80,9 @@ class UpdateBlocklistsCommand extends AbstractCommand
     {
         $response = $this->http->get(self::BASE_URL.$name.'.txt', [
             'allow_redirects' => false,
+            // Keep the transfer limit effective while Guzzle buffers the response.
+            'headers' => ['Accept-Encoding' => 'identity'],
+            'decode_content' => false,
             'connect_timeout' => 5,
             'timeout' => 30,
             'progress' => static function (float $total, float $received): void {
@@ -89,11 +92,12 @@ class UpdateBlocklistsCommand extends AbstractCommand
             },
         ]);
 
-        if ($response->getStatusCode() !== 200 || ! Str::startsWith($response->getHeaderLine('Content-Type'), 'text/plain')) {
+        if ($response->getStatusCode() !== 200
+            || ! Str::startsWith($response->getHeaderLine('Content-Type'), 'text/plain')
+            || ! in_array(Str::lower($response->getHeaderLine('Content-Encoding')), ['', 'identity'], true)) {
             throw new UnexpectedValueException("Unexpected response for $name.");
         }
 
-        // The transfer size can be much smaller than the decoded body.
         $body = Utils::copyToString($response->getBody(), self::MAX_BYTES + 1);
         if (strlen($body) > self::MAX_BYTES) {
             throw new UnexpectedValueException('Blocklist exceeds 8 MiB.');
