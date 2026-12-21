@@ -293,13 +293,14 @@ test('an unknown saved mode displays as disabled without changing the saved sett
   }
 });
 
-test('the offline tab offers a refresh for missing or stale lists once changes are saved', () => {
+test('the offline tab offers a status refresh for missing or stale lists once changes are saved', () => {
   const saved = app.data.settings;
   const sfs = page({ tab: 'stopforumspam' });
   sfs.instance().setting('fof-anti-spam.sfsMode')('offline');
   app.data.settings = { ...saved, ...sfs.instance().dirty() };
   sfs.redraw();
   expect(sfs).toHaveElement('.FoFAntiSpam-blocklists .Alert button');
+  expect(sfs).toContainRaw('Refresh status');
 
   app.data['fof-anti-spam.blocklistsUpdatedAt'] = new Date().toISOString();
   sfs.redraw();

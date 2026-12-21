@@ -224,7 +224,7 @@ fof-anti-spam:
         lists_missing: No blocklists are available yet. After you save offline mode, Flarum's scheduler downloads them automatically. Checks start after the first successful download.
         lists_updated: "Blocklists last updated {when}."
         lists_stale: " The lists are over two days old. Check the Flarum scheduler and logs."
-        lists_refresh: => core.ref.refresh
+        lists_refresh: Refresh status
         domain_label: Email Domain Spam Check
         username_label: Username Spam Check
         ip_label: IP Address Spam Check
