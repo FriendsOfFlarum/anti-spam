@@ -120,6 +120,7 @@ class UpdateBlocklistsTest extends ConsoleTestCase
         $command = $this->console()->find(self::COMMAND);
 
         $this->assertTrue($mutex->create($command));
+
         try {
             $this->assertStringContainsString('already running', $this->runCommand(['command' => self::COMMAND]));
             $this->assertCount(1, $http);
