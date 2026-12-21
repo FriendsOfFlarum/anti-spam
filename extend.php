@@ -11,7 +11,6 @@
 
 namespace FoF\AntiSpam;
 
-use Carbon\Carbon;
 use Flarum\Ai\Extend\Ai as AiFeatures;
 use Flarum\Api\Resource\ForumResource;
 use Flarum\Api\Resource\UserResource;
@@ -209,18 +208,16 @@ return [
             $offline = SfsMode::current(resolve(SettingsRepositoryInterface::class)) === SfsMode::Offline;
             $event->when($offline);
 
-            $publishedAt = $offline ? resolve(Blocklist\BlocklistStore::class)->publishedAt() : null;
-            if ($offline && ($publishedAt === null || $publishedAt->lt(Carbon::now('UTC')->subHours(48)))) {
-                // Try on the next scheduler tick, then at most once an hour while lists are missing or stale.
+            if ($offline && resolve(Blocklist\BlocklistStore::class)->publishedAt() === null) {
+                // Start on the next tick and limit retries until the first publication.
                 $event->everyMinute()->when(fn (CacheRepository $cache) => $cache->add('fof-anti-spam.blocklist-retry', true, 3600));
 
                 return;
             }
 
-            // Give each forum a stable download time, as core does for its weekly updates.
-            $minute = crc32((string) resolve(Config::class)->url()) % (24 * 60);
-            $event->dailyAt(sprintf('%02d:%02d', intdiv($minute, 60), $minute % 60));
-        })
+            // Spread scheduled checks across the hour.
+            $event->hourlyAt(crc32((string) resolve(Config::class)->url()) % 60);
+        }, ['--if-needed'])
         ->command(Console\PruneBlockedRegistrationsCommand::class)
         ->schedule(Console\PruneBlockedRegistrationsCommand::class, function (ScheduledEvent $event): void {
             $event->daily();

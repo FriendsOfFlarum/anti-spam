@@ -20,6 +20,7 @@ use GuzzleHttp\Psr7\Utils;
 use Illuminate\Contracts\Console\Isolatable;
 use Illuminate\Support\Str;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\HttpFoundation\IpUtils;
 use UnexpectedValueException;
 
@@ -49,7 +50,8 @@ class UpdateBlocklistsCommand extends AbstractCommand implements Isolatable
     protected function configure(): void
     {
         $this->setName('fof:anti-spam:update-blocklists')
-            ->setDescription('Refresh the local StopForumSpam blocklists in offline mode.');
+            ->setDescription('Refresh the local StopForumSpam blocklists in offline mode.')
+            ->addOption('if-needed', null, InputOption::VALUE_NONE, 'Skip the download if the shared blocklists are current.');
     }
 
     protected function fire(): int
@@ -61,6 +63,12 @@ class UpdateBlocklistsCommand extends AbstractCommand implements Isolatable
         }
 
         try {
+            if ($this->input->getOption('if-needed') && ! $this->store->needsUpdate()) {
+                $this->info('StopForumSpam blocklists are up to date.');
+
+                return self::SUCCESS;
+            }
+
             $this->store->replace([
                 'networks' => $this->download(self::NETWORKS),
                 'domains' => $this->download(self::DOMAINS),

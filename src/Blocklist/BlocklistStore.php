@@ -66,12 +66,23 @@ class BlocklistStore
         ], JSON_THROW_ON_ERROR));
     }
 
-    /** The scheduler only needs the publication time, even on a host without a local copy. */
+    /** Return the last publication time without contacting shared storage at startup. */
     public function publishedAt(): ?Carbon
     {
         $revision = $this->revision($this->settings);
 
         return $revision ? Carbon::createFromTimestampUTC($revision['updatedAt']) : null;
+    }
+
+    /** Check the shared publication under the update lock, independently of this server's PHP cache. */
+    public function needsUpdate(): bool
+    {
+        $revision = $this->revision($this->database);
+
+        // Compare by scheduler minute so download time does not push the next update back an hour.
+        return $revision === null
+            || $revision['updatedAt'] <= Carbon::now('UTC')->subDay()->endOfMinute()->timestamp
+            || ! $this->disks->disk(self::DISK)->exists("lists-{$revision['slot']}.json");
     }
 
     /** Show admins the age of the lists this web server can actually use. */

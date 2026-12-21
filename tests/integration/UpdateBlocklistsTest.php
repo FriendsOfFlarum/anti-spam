@@ -47,6 +47,16 @@ class UpdateBlocklistsTest extends ConsoleTestCase
         return $handler;
     }
 
+    private function fakeValidDownloads(): void
+    {
+        $this->fakeDownloads(
+            $this->list('192.0.2.%d/32'),
+            $this->list('domain%d.test'),
+            $this->list('partial%d'),
+            $this->list('name%d'),
+        );
+    }
+
     private function setPublicationTime(Carbon $time): void
     {
         $this->setting(BlocklistStore::REVISION, json_encode([
@@ -76,15 +86,9 @@ class UpdateBlocklistsTest extends ConsoleTestCase
     }
 
     #[Test]
-    #[TestWith([false])]
-    #[TestWith([true])]
-    public function missing_or_stale_lists_are_downloaded_on_the_next_tick_and_retried_after_an_hour(bool $stale)
+    public function the_first_download_runs_on_the_next_tick_and_retries_after_an_hour()
     {
         $this->setting(SfsMode::SETTING, 'offline');
-        if ($stale) {
-            $this->setPublicationTime(Carbon::now()->subHours(49));
-        }
-
         $this->fakeDownloads(new Response(503));
         $event = $this->scheduledUpdate();
         $container = $this->app()->getContainer();
@@ -92,23 +96,71 @@ class UpdateBlocklistsTest extends ConsoleTestCase
 
         $this->assertSame('* * * * *', $event->expression);
         $this->assertTrue(Carbon::withTestNow($start, fn () => $event->filtersPass($container)));
-        $this->assertStringContainsString('Unexpected response', $this->runCommand(['command' => self::COMMAND]));
+        $this->assertStringContainsString('Unexpected response', $this->runCommand(['command' => self::COMMAND, '--if-needed' => true]));
         $this->assertFalse(Carbon::withTestNow($start->copy()->addMinutes(59), fn () => $event->filtersPass($container)));
         $this->assertTrue(Carbon::withTestNow($start->copy()->addHour(), fn () => $event->filtersPass($container)));
     }
 
     #[Test]
-    #[TestWith(['https://example.test', '51 11 * * *'])]
-    #[TestWith(['https://other.example.test', '56 20 * * *'])]
-    public function the_daily_update_has_a_stable_time_per_forum(string $url, string $expression)
+    #[TestWith(['https://example.test', '51 * * * *'])]
+    #[TestWith(['https://other.example.test', '56 * * * *'])]
+    public function published_lists_are_checked_hourly_at_a_stable_minute_per_forum(string $url, string $expression)
     {
         $this->config('url', $url);
         $this->setting(SfsMode::SETTING, 'offline');
-        $this->setPublicationTime(Carbon::now()->subHours(47));
+        $this->setPublicationTime(Carbon::now());
 
         $event = $this->scheduledUpdate();
         $this->assertSame($expression, $event->expression);
+        $this->assertStringContainsString('--if-needed', $event->command);
         $this->assertTrue($event->filtersPass($this->app()->getContainer()));
+    }
+
+    #[Test]
+    public function scheduled_checks_skip_fresh_lists_and_retry_failed_daily_updates()
+    {
+        $this->setting(SfsMode::SETTING, 'offline');
+        $published = Carbon::now('UTC')->startOfMinute()->addSeconds(10);
+        $this->setPublicationTime($published);
+        $http = $this->fakeDownloads(new Response(503), new Response(503));
+        $disk = $this->app()->getContainer()->make(Factory::class)->disk(BlocklistStore::DISK);
+        $check = fn () => $this->runCommand(['command' => self::COMMAND, '--if-needed' => true]);
+
+        try {
+            $disk->put('lists-1.json', 'lists');
+            $nextDay = $published->copy()->addDay()->startOfMinute();
+            $this->assertStringContainsString('up to date', Carbon::withTestNow($nextDay->copy()->subHour(), $check));
+            $this->assertCount(2, $http);
+            $this->assertStringContainsString('Unexpected response', Carbon::withTestNow($nextDay, $check));
+            $this->assertStringContainsString('Unexpected response', Carbon::withTestNow($nextDay->copy()->addHour(), $check));
+            $this->assertSame('lists', $disk->get('lists-1.json'));
+        } finally {
+            (new Filesystem())->remove($this->tmpDir().'/storage/fof-anti-spam');
+        }
+    }
+
+    #[Test]
+    public function a_missing_publication_is_restored_even_when_the_local_cache_is_current()
+    {
+        $this->setting(SfsMode::SETTING, 'offline');
+        $this->fakeValidDownloads();
+        $container = $this->app()->getContainer();
+        $store = $container->make(BlocklistStore::class);
+        $disk = $container->make(Factory::class)->disk(BlocklistStore::DISK);
+        $directory = $this->tmpDir().'/storage/fof-anti-spam';
+
+        try {
+            $store->replace(['networks' => [], 'domains' => ['old.test'], 'partialDomains' => [], 'usernames' => []]);
+            $this->assertNotNull($store->read());
+            $disk->delete('lists-1.json');
+
+            $this->assertStringContainsString('updated', $this->runCommand(['command' => self::COMMAND, '--if-needed' => true]));
+            $this->assertTrue($disk->exists('lists-0.json'));
+            $this->assertArrayHasKey('domain1.test', $store->read()['domains']);
+            $this->assertStringContainsString('up to date', $this->runCommand(['command' => self::COMMAND, '--if-needed' => true]));
+        } finally {
+            (new Filesystem())->remove([$directory, $directory.'-cache']);
+        }
     }
 
     #[Test]
@@ -137,12 +189,7 @@ class UpdateBlocklistsTest extends ConsoleTestCase
     public function publication_respects_a_revision_written_by_another_process_after_boot()
     {
         $this->setting(SfsMode::SETTING, 'offline');
-        $this->fakeDownloads(
-            $this->list('192.0.2.%d/32'),
-            $this->list('domain%d.test'),
-            $this->list('partial%d'),
-            $this->list('name%d'),
-        );
+        $this->fakeValidDownloads();
         $container = $this->app()->getContainer();
         $disk = $container->make(Factory::class)->disk(BlocklistStore::DISK);
         $database = $container->make(DatabaseSettingsRepository::class);
