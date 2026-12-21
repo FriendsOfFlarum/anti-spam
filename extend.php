@@ -91,10 +91,11 @@ return [
 
     (new Extend\Validator(SettingsValidator::class))
         ->configure(function (AbstractValidator $flarumValidator, Validator $validator): void {
-            // Flarum sends flat setting keys, so the dot is literal.
-            $validator->appendRules([
-                str_replace('.', '\.', SfsMode::SETTING) => ['sometimes', 'required', Rule::enum(SfsMode::class)],
-            ]);
+            // appendRules() renumbers numeric setting keys. Keep Flarum's rules keyed as submitted.
+            $rules = $validator->getRulesWithoutPlaceholders();
+            $key = str_replace('.', '\.', SfsMode::SETTING);
+            $rules[$key] = [...($rules[$key] ?? []), 'sometimes', 'required', Rule::enum(SfsMode::class)];
+            $validator->setRules($rules);
         }),
 
     (new Extend\Settings())

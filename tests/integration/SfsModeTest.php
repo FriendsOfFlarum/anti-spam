@@ -48,6 +48,15 @@ class SfsModeTest extends TestCase
     }
 
     #[Test]
+    public function numeric_settings_keep_flarums_length_limit()
+    {
+        $settings = [42 => str_repeat('a', 65_001)];
+
+        $this->assertSame(422, $this->save($settings));
+        $this->assertSame(422, $this->save($settings + [SfsMode::SETTING => 'offline']));
+    }
+
+    #[Test]
     #[TestWith(['invalid'])]
     #[TestWith([''])]
     #[TestWith([null])]
