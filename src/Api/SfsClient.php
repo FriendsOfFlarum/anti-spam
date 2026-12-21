@@ -19,7 +19,7 @@ use Illuminate\Contracts\Cache\Store;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
 
-class SfsClient
+class SfsClient implements SfsLookupInterface
 {
     public const KEY = 'fof-anti-spam.api_key';
 

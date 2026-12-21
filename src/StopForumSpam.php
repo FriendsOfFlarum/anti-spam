@@ -15,12 +15,13 @@ use Carbon\Carbon;
 use Flarum\Settings\SettingsRepositoryInterface;
 use FoF\AntiSpam\Api\BasicFieldData;
 use FoF\AntiSpam\Api\SfsClient;
+use FoF\AntiSpam\Api\SfsLookupInterface;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Support\Arr;
 
 class StopForumSpam
 {
-    public function __construct(protected SettingsRepositoryInterface $settings, protected Dispatcher $bus, protected SfsClient $client)
+    public function __construct(protected SettingsRepositoryInterface $settings, protected Dispatcher $bus, protected SfsLookupInterface $lookup)
     {
     }
 
@@ -60,7 +61,7 @@ class StopForumSpam
             return false;
         }
 
-        $sfsResponse = $this->client->check($ip, $email, $username);
+        $sfsResponse = $this->lookup->check($ip, $email, $username);
 
         if ($sfsResponse->success) {
             // Get frequency threshold (combined total across all enabled fields)
