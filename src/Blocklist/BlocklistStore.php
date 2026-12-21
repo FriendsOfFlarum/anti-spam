@@ -32,9 +32,11 @@ class BlocklistStore
     public function replace(array $lists): void
     {
         $lists['domains'] = array_fill_keys($lists['domains'], true);
-        $expiresAt = Carbon::now('UTC')->addDay()->timestamp;
+        $generatedAt = Carbon::now()->timestamp;
 
-        $this->files->dumpFile($this->path, '<?php return '.var_export([$expiresAt, $lists], true).";\n");
+        $this->files->dumpFile($this->path, '<?php return '.var_export([$generatedAt, $lists], true).";\n");
+        // Keep the timestamps identical even when writing crosses a second boundary.
+        $this->files->touch($this->path, $generatedAt);
     }
 
     /** The last update on disk, even if OPcache still serves the previous lists. */
@@ -46,7 +48,7 @@ class BlocklistStore
     }
 
     /**
-     * Return null before the first download. Expired lists remain usable if a refresh fails.
+     * Return null before the first download. Stale lists remain usable if a refresh fails.
      *
      * @return array{networks: list<string>, domains: array<string, true>, partialDomains: list<string>, usernames: list<string>}|null
      */
@@ -56,9 +58,10 @@ class BlocklistStore
             return null;
         }
 
-        [$expiresAt, $lists] = include $this->path;
+        [$generatedAt, $lists] = include $this->path;
 
-        if ((! is_int($expiresAt) || $expiresAt <= Carbon::now()->timestamp) && function_exists('opcache_invalidate')) {
+        // The scheduler cannot clear PHP-FPM's OPcache. Pick up a newer file on the next read.
+        if (filemtime($this->path) > $generatedAt && function_exists('opcache_invalidate')) {
             @opcache_invalidate($this->path, true);
         }
 

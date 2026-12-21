@@ -57,27 +57,25 @@ class BlocklistStoreTest extends TestCase
     }
 
     #[Test]
-    public function the_cache_expires_after_a_day_but_the_lists_remain_usable()
+    public function stale_lists_remain_usable_and_cached_until_replaced()
     {
-        $now = Carbon::parse('2026-03-28 12:00:00 UTC');
-        Carbon::withTestNow($now, fn () => $this->store->replace(self::LISTS));
+        Carbon::withTestNow(Carbon::now()->subDays(3), fn () => $this->store->replace(self::LISTS));
+        include $this->path;
+        $cached = function_exists('opcache_is_script_cached') && opcache_is_script_cached($this->path);
 
-        [$expiresAt] = include $this->path;
-        $this->assertSame($now->timestamp + 86400, $expiresAt);
-
-        Carbon::withTestNow($now->addDays(3), function () {
-            $lookup = new LocalSfsLookup($this->store);
-            $this->assertTrue($lookup->check('192.0.2.1', null, null)->ip->blacklisted);
-            $this->assertTrue($lookup->check(null, 'user@exact.test', null)->email->blacklisted);
-        });
+        $lookup = new LocalSfsLookup($this->store);
+        $this->assertTrue($lookup->check('192.0.2.1', null, null)->ip->blacklisted);
+        $this->assertTrue($lookup->check(null, 'user@exact.test', null)->email->blacklisted);
+        if ($cached) {
+            $this->assertTrue(opcache_is_script_cached($this->path));
+        }
     }
 
     #[Test]
-    public function a_reader_picks_up_replacements_after_the_cached_lists_expire()
+    public function a_reader_picks_up_replacements_even_without_opcache_timestamp_checks()
     {
         Carbon::withTestNow(Carbon::now('UTC')->subDay(), function () {
             $this->store->replace(self::LISTS);
-            touch($this->path, Carbon::now()->timestamp);
             $this->assertSame(['exact.test' => true], $this->store->read()['domains']);
         });
 
