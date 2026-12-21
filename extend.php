@@ -11,6 +11,7 @@
 
 namespace FoF\AntiSpam;
 
+use Carbon\Carbon;
 use Flarum\Ai\Extend\Ai as AiFeatures;
 use Flarum\Api\Resource\ForumResource;
 use Flarum\Api\Resource\UserResource;
@@ -208,9 +209,10 @@ return [
             $offline = SfsMode::current(resolve(SettingsRepositoryInterface::class)) === SfsMode::Offline;
             $event->when($offline)->withoutOverlapping();
 
-            if ($offline && resolve(Blocklist\BlocklistStore::class)->publishedAt() === null) {
-                // Try on the next scheduler tick, then at most once an hour until the first download succeeds.
-                $event->everyMinute()->when(fn (CacheRepository $cache) => $cache->add('fof-anti-spam.initial-download', true, 3600));
+            $publishedAt = $offline ? resolve(Blocklist\BlocklistStore::class)->publishedAt() : null;
+            if ($offline && ($publishedAt === null || $publishedAt->lt(Carbon::now('UTC')->subHours(48)))) {
+                // Try on the next scheduler tick, then at most once an hour while lists are missing or stale.
+                $event->everyMinute()->when(fn (CacheRepository $cache) => $cache->add('fof-anti-spam.blocklist-retry', true, 3600));
 
                 return;
             }

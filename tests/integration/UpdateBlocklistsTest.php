@@ -74,9 +74,15 @@ class UpdateBlocklistsTest extends ConsoleTestCase
     }
 
     #[Test]
-    public function missing_lists_are_downloaded_on_the_next_tick_and_retried_after_an_hour()
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function missing_or_stale_lists_are_downloaded_on_the_next_tick_and_retried_after_an_hour(bool $stale)
     {
         $this->setting(SfsMode::SETTING, 'offline');
+        if ($stale) {
+            $this->setPublicationTime(Carbon::now()->subHours(49));
+        }
+
         $this->fakeDownloads(new Response(503));
         $event = $this->scheduledUpdate();
         $container = $this->app()->getContainer();
@@ -97,7 +103,7 @@ class UpdateBlocklistsTest extends ConsoleTestCase
     {
         $this->config('url', $url);
         $this->setting(SfsMode::SETTING, 'offline');
-        $this->setPublicationTime(Carbon::now());
+        $this->setPublicationTime(Carbon::now()->subHours(47));
 
         $event = $this->scheduledUpdate();
         $this->assertSame($expression, $event->expression);
