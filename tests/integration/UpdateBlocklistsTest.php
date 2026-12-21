@@ -1,0 +1,178 @@
+<?php
+
+/*
+ * This file is part of fof/anti-spam.
+ *
+ * Copyright (c) FriendsOfFlarum.
+ *
+ * For the full copyright and license information, please view the LICENSE.md
+ * file that was distributed with this source code.
+ */
+
+namespace FoF\AntiSpam\Tests\integration;
+
+use Carbon\Carbon;
+use Flarum\Testing\integration\ConsoleTestCase;
+use FoF\AntiSpam\Blocklist\BlocklistStore;
+use FoF\AntiSpam\Blocklist\LocalSfsLookup;
+use FoF\AntiSpam\SfsMode;
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\Psr7\Response;
+use Illuminate\Console\Scheduling\Event;
+use Illuminate\Console\Scheduling\Schedule;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
+use Symfony\Component\Filesystem\Filesystem;
+
+class UpdateBlocklistsTest extends ConsoleTestCase
+{
+    private const COMMAND = 'fof:anti-spam:update-blocklists';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->extension('fof-anti-spam');
+    }
+
+    private function fakeDownloads(Response ...$responses): MockHandler
+    {
+        $handler = new MockHandler($responses);
+        $this->app()->getContainer()->instance(Client::class, new Client(['handler' => $handler]));
+
+        return $handler;
+    }
+
+    private function scheduledUpdate(): Event
+    {
+        $schedule = $this->app()->getContainer()->make(Schedule::class);
+
+        return collect($schedule->events())->sole(fn ($event) => str_contains((string) $event->command, self::COMMAND));
+    }
+
+    #[Test]
+    #[TestWith(['online'])]
+    #[TestWith(['disabled'])]
+    public function no_downloads_outside_offline_mode(string $mode)
+    {
+        $this->setting(SfsMode::SETTING, $mode);
+        $this->fakeDownloads();
+
+        $this->assertFalse($this->scheduledUpdate()->filtersPass($this->app()->getContainer()));
+        $this->assertStringContainsString('No blocklists downloaded', $this->runCommand(['command' => self::COMMAND]));
+    }
+
+    #[Test]
+    public function missing_lists_are_downloaded_on_the_next_tick_and_retried_after_an_hour()
+    {
+        $this->setting(SfsMode::SETTING, 'offline');
+        $this->fakeDownloads(new Response(503));
+        $event = $this->scheduledUpdate();
+        $container = $this->app()->getContainer();
+        $start = Carbon::now()->startOfMinute();
+
+        $this->assertSame('* * * * *', $event->expression);
+        $this->assertTrue($event->withoutOverlapping);
+        $this->assertTrue(Carbon::withTestNow($start, fn () => $event->filtersPass($container)));
+        $this->assertStringContainsString('Unexpected response', $this->runCommand(['command' => self::COMMAND]));
+        $this->assertFalse(Carbon::withTestNow($start->copy()->addMinutes(59), fn () => $event->filtersPass($container)));
+        $this->assertTrue(Carbon::withTestNow($start->copy()->addHour(), fn () => $event->filtersPass($container)));
+    }
+
+    #[Test]
+    #[TestWith(['https://example.test', '51 11 * * *'])]
+    #[TestWith(['https://other.example.test', '56 20 * * *'])]
+    public function the_daily_update_has_a_stable_time_per_forum_and_cannot_overlap(string $url, string $expression)
+    {
+        $this->config('url', $url);
+        $this->setting(SfsMode::SETTING, 'offline');
+        $directory = $this->tmpDir().'/storage/fof-anti-spam';
+        $files = new Filesystem();
+        $files->dumpFile($directory.'/blocklists.php', '<?php return [];');
+
+        try {
+            $event = $this->scheduledUpdate();
+            $this->assertSame($expression, $event->expression);
+            $this->assertTrue($event->withoutOverlapping);
+            $this->assertTrue($event->filtersPass($this->app()->getContainer()));
+        } finally {
+            $files->remove($directory);
+        }
+    }
+
+    private function list(string $entry): Response
+    {
+        $lines = array_map(fn (int $i) => sprintf($entry, $i), range(1, 10));
+
+        return new Response(200, ['Content-Type' => 'text/plain'], "# comment\r\n".implode("\r\n", $lines));
+    }
+
+    #[Test]
+    public function oversized_or_repetitive_downloads_do_not_replace_the_lists()
+    {
+        $this->setting(SfsMode::SETTING, 'offline');
+        $this->fakeDownloads(
+            new Response(200, ['Content-Type' => 'text/plain'], str_repeat('x', 8 * 1024 * 1024 + 1)),
+            new Response(200, ['Content-Type' => 'text/plain'], str_repeat("192.0.2.0/24\n", 20_001)),
+            $this->list('192.0.2.0/24'),
+        );
+
+        $store = $this->app()->getContainer()->make(BlocklistStore::class);
+        foreach (['Blocklist exceeds', 'Too many lines', 'Too few entries'] as $error) {
+            $this->assertStringContainsString($error, $this->runCommand(['command' => self::COMMAND]));
+            $this->assertNull($store->updatedAt());
+        }
+    }
+
+    #[Test]
+    public function the_four_lists_are_replaced_together_and_matched_locally()
+    {
+        $this->setting(SfsMode::SETTING, 'offline');
+        $http = $this->fakeDownloads(
+            $this->list("192.0.2.0/24\n2001:db8::/32\n198.51.100.%d/32"),
+            $this->list("Exact.test\nexact.test\ndomain%d.test"),
+            $this->list("Bulk-Mail\nbulk-mail\npartial%d"),
+            $this->list("Spammer\nFÖÖ\nname%d"),
+            $this->list('203.0.113.%d/32'),
+            new Response(200, ['Content-Type' => 'text/html'], '<html>Error</html>'),
+            $this->list('192.0.2.0/33'),
+            $this->list('0.0.0.0/0'),
+        );
+
+        $container = $this->app()->getContainer();
+        $lookup = $container->make(LocalSfsLookup::class);
+        $store = $container->make(BlocklistStore::class);
+
+        $directory = $this->tmpDir().'/storage/fof-anti-spam';
+
+        try {
+            $this->assertStringContainsString('updated', $this->runCommand(['command' => self::COMMAND]));
+            $this->assertSame(filemtime($directory.'/blocklists.php'), $store->updatedAt()?->getTimestamp());
+            $this->assertSame('GET', $http->getLastRequest()->getMethod());
+            $this->assertSame('https://www.stopforumspam.com/downloads/toxic_usernames_partial.txt', (string) $http->getLastRequest()->getUri());
+
+            $result = $lookup->check('192.0.2.1', 'a@EXACT.test', 'aSpamMer123');
+            $this->assertTrue($result->ip->blacklisted);
+            $this->assertTrue($result->email->blacklisted);
+            $this->assertTrue($result->username->blacklisted);
+            $this->assertTrue($lookup->check('2001:db8::1', null, null)->ip->blacklisted);
+            $this->assertTrue($lookup->check(null, 'a@site.BULK-mail.test', null)->email->blacklisted);
+            $this->assertTrue($lookup->check(null, null, 'prefixFöö')->username->blacklisted);
+            $this->assertTrue($lookup->check(null, '"a@b"@exact.test', null)->email->blacklisted);
+            $this->assertNull($lookup->check(null, 'exact.test', null)->email);
+            $this->assertNull($lookup->check(null, 'bulk-mail@sub.exact.test', null)->email);
+
+            $original = $store->read();
+            $this->assertCount(11, $original['domains']);
+            $this->assertCount(11, $original['partialDomains']);
+
+            foreach (['Unexpected response', 'Invalid entry', 'Invalid entry'] as $error) {
+                $this->assertStringContainsString($error, $this->runCommand(['command' => self::COMMAND]));
+                $this->assertSame($original, $store->read());
+            }
+        } finally {
+            (new Filesystem())->remove($directory);
+        }
+    }
+}
