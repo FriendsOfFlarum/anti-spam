@@ -114,10 +114,14 @@ the lists daily. If more than two days pass without a successful update, hourly 
 The **StopForumSpam** tab shows the last update and warns if the lists are missing or more than
 two days old. If an update fails, your forum keeps using the last available lists.
 
-If you use **multiple servers or containers**, run one scheduler. Mount the same persistent
-storage at `storage/fof-anti-spam` on all instances or configure a shared driver for the private
-Flarum disk `fof-anti-spam-blocklists`. Each server starts checking registrations once it can
-read the shared lists and keeps a local copy for outages.
+If you use **multiple servers or containers**, run one scheduler. Run manual updates on the
+same instance unless all instances running updates share a cache that supports atomic locks.
+
+Each server needs access to the private Flarum disk `fof-anti-spam-blocklists` before it can
+check registrations. Use a shared driver or mount the same persistent storage at
+`storage/fof-anti-spam`. With the local driver, run the scheduler and PHP workers under the
+same user ID. Keep `storage/fof-anti-spam-cache` writable on each server so it can check
+registrations locally, even during a storage outage.
 
 See the [StopForumSpam data licence](https://www.stopforumspam.com/license).
 
