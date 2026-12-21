@@ -2,6 +2,7 @@ import app from 'flarum/admin/app';
 import ExtensionPage, { type ExtensionPageAttrs } from 'flarum/admin/components/ExtensionPage';
 import type { SettingsComponentOptions } from 'flarum/admin/components/AdminPage';
 import type { TabItem } from 'flarum/common/components/Tabs';
+import Button from 'flarum/common/components/Button';
 import humanTime from 'flarum/common/helpers/humanTime';
 import type ItemList from 'flarum/common/utils/ItemList';
 import type Mithril from 'mithril';
@@ -109,15 +110,21 @@ export default class AntiSpamSettingsPage extends ExtensionPage {
       const updatedAt = app.data['fof-anti-spam.blocklistsUpdatedAt'];
       const when = typeof updatedAt === 'string' ? new Date(updatedAt) : null;
       const stale = when && Date.now() - when.getTime() > 48 * 60 * 60 * 1000;
+      const warning = !when || stale;
 
       return (
         <div className="FoFAntiSpam-blocklists">
           <p className="helpText">{app.translator.trans('fof-anti-spam.admin.settings.stopforumspam.offline_help')}</p>
-          <div className={!when || stale ? 'Alert Alert--warning' : 'helpText'}>
+          <div className={warning ? 'Alert Alert--warning' : 'helpText'}>
             {!when
               ? app.translator.trans('fof-anti-spam.admin.settings.stopforumspam.lists_missing')
               : app.translator.trans('fof-anti-spam.admin.settings.stopforumspam.lists_updated', { when: humanTime(when) })}
-            {stale && app.translator.trans('fof-anti-spam.admin.settings.stopforumspam.lists_stale')}
+            {stale && app.translator.trans('fof-anti-spam.admin.settings.stopforumspam.lists_stale')}{' '}
+            {warning && !this.isChanged() && (
+              <Button className="Button Button--link Button--text" icon="fas fa-sync" onclick={() => window.location.reload()}>
+                {app.translator.trans('fof-anti-spam.admin.settings.stopforumspam.lists_refresh')}
+              </Button>
+            )}
           </div>
         </div>
       );

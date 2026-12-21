@@ -253,6 +253,7 @@ test('offline mode hides the API and reporting settings without losing their val
   sfs.redraw();
 
   expect(sfs).toHaveElement('.FoFAntiSpam-blocklists .Alert');
+  expect(sfs).not.toHaveElement('.FoFAntiSpam-blocklists button');
   expect(sfs).not.toHaveElement('.FoFAntiSpam-lookupFailed');
   expect(sfs).toContainRaw('Email Domain Spam Check');
   expect(sfs).not.toContainRaw('Geographic Access');
@@ -292,18 +293,24 @@ test('an unknown saved mode displays as disabled without changing the saved sett
   }
 });
 
-test('the offline tab warns when the last update was more than two days ago', () => {
+test('the offline tab offers a refresh for missing or stale lists once changes are saved', () => {
+  const saved = app.data.settings;
   const sfs = page({ tab: 'stopforumspam' });
   sfs.instance().setting('fof-anti-spam.sfsMode')('offline');
+  app.data.settings = { ...saved, ...sfs.instance().dirty() };
+  sfs.redraw();
+  expect(sfs).toHaveElement('.FoFAntiSpam-blocklists .Alert button');
 
   app.data['fof-anti-spam.blocklistsUpdatedAt'] = new Date().toISOString();
   sfs.redraw();
   expect(sfs).not.toHaveElement('.FoFAntiSpam-blocklists .Alert');
+  expect(sfs).not.toHaveElement('.FoFAntiSpam-blocklists button');
 
   app.data['fof-anti-spam.blocklistsUpdatedAt'] = new Date(Date.now() - 3 * 86400000).toISOString();
   sfs.redraw();
-  expect(sfs).toHaveElement('.FoFAntiSpam-blocklists .Alert');
+  expect(sfs).toHaveElement('.FoFAntiSpam-blocklists .Alert button');
   expect(sfs).toContainRaw('Check the Flarum scheduler');
 
   delete app.data['fof-anti-spam.blocklistsUpdatedAt'];
+  app.data.settings = saved;
 });
