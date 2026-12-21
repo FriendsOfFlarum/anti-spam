@@ -14,10 +14,19 @@ namespace FoF\AntiSpam\Tests\unit;
 use Carbon\Carbon;
 use FilesystemIterator;
 use Flarum\Foundation\Paths;
+use Flarum\Settings\MemoryCacheSettingsRepository;
+use Flarum\Settings\UninstalledSettingsRepository;
 use FoF\AntiSpam\Blocklist\BlocklistStore;
 use FoF\AntiSpam\Blocklist\LocalSfsLookup;
+use Illuminate\Contracts\Filesystem\Factory;
+use Illuminate\Filesystem\FilesystemAdapter;
+use League\Flysystem\Filesystem as Flysystem;
+use League\Flysystem\InMemory\InMemoryFilesystemAdapter;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
+use RuntimeException;
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
 class BlocklistStoreTest extends TestCase
@@ -31,14 +40,27 @@ class BlocklistStoreTest extends TestCase
 
     private string $storage;
     private string $path;
+    private FilesystemAdapter $disk;
+    private MemoryCacheSettingsRepository $settings;
     private BlocklistStore $store;
 
     protected function setUp(): void
     {
         $this->storage = sys_get_temp_dir().'/fof-anti-spam ['.bin2hex(random_bytes(8)).']';
-        $this->path = $this->storage.'/fof-anti-spam/blocklists.php';
-        $paths = new Paths(['base' => __DIR__, 'public' => __DIR__, 'storage' => $this->storage]);
-        $this->store = new BlocklistStore($paths, new Filesystem());
+        $this->path = $this->storage.'/web/fof-anti-spam-cache/blocklists.php';
+        $adapter = new InMemoryFilesystemAdapter();
+        $this->disk = new FilesystemAdapter(new Flysystem($adapter), $adapter);
+        $this->settings = new MemoryCacheSettingsRepository(new UninstalledSettingsRepository());
+        $this->store = $this->storeFor('web');
+    }
+
+    private function storeFor(string $node, ?FilesystemAdapter $disk = null, ?Filesystem $files = null): BlocklistStore
+    {
+        $paths = new Paths(['base' => __DIR__, 'public' => __DIR__, 'storage' => $this->storage.'/'.$node]);
+        $disks = $this->createStub(Factory::class);
+        $disks->method('disk')->willReturn($disk ?? $this->disk);
+
+        return new BlocklistStore($paths, $files ?? new Filesystem(), $disks, $this->settings, new NullLogger());
     }
 
     protected function tearDown(): void
@@ -60,6 +82,7 @@ class BlocklistStoreTest extends TestCase
     public function stale_lists_remain_usable_and_cached_until_replaced()
     {
         Carbon::withTestNow(Carbon::now()->subDays(3), fn () => $this->store->replace(self::LISTS));
+        $this->store->read();
         include $this->path;
         $cached = function_exists('opcache_is_script_cached') && opcache_is_script_cached($this->path);
 
@@ -74,44 +97,104 @@ class BlocklistStoreTest extends TestCase
     #[Test]
     public function a_reader_picks_up_replacements_even_without_opcache_timestamp_checks()
     {
-        Carbon::withTestNow(Carbon::now('UTC')->subDay(), function () {
-            $this->store->replace(self::LISTS);
-            $this->assertSame(['exact.test' => true], $this->store->read()['domains']);
-        });
+        $this->store->replace(self::LISTS);
+        $this->store->read();
+        $this->assertSame(['exact.test' => true], $this->store->read()['domains']);
 
         $this->store->replace(['domains' => ['other.test']] + self::LISTS);
 
-        // A worker with the old file cached may use it once while invalidating it.
-        $this->assertContains($this->store->read()['domains'], [['exact.test' => true], ['other.test' => true]]);
+        $this->assertSame(['other.test' => true], $this->store->read()['domains']);
+        $this->disk->delete($this->disk->files());
         $this->assertSame(['other.test' => true], $this->store->read()['domains']);
         $this->assertFileExists($this->path);
         $this->assertCount(1, new FilesystemIterator(dirname($this->path)));
     }
 
     #[Test]
-    public function the_admin_timestamp_tracks_refreshes_without_loading_the_lists()
+    public function nodes_build_their_own_cache_from_the_latest_publication()
     {
         $this->assertNull($this->store->updatedAt());
-        $this->store->replace(self::LISTS);
-        $yesterday = time() - 86400;
-        touch($this->path, $yesterday);
+        $publisher = $this->storeFor('scheduler');
+        Carbon::withTestNow(Carbon::yesterday(), fn () => $publisher->replace(self::LISTS));
+        $this->assertFileDoesNotExist($this->path);
+        $this->assertEquals(Carbon::yesterday(), $this->store->updatedAt());
+        $this->assertFileExists($this->path);
 
-        $this->assertSame($yesterday, $this->store->updatedAt()?->getTimestamp());
-        $this->store->replace(self::LISTS);
-        $this->assertGreaterThan($yesterday, $this->store->updatedAt()?->getTimestamp());
-        $this->assertNotContains(realpath($this->path), get_included_files());
+        $publisher->replace(self::LISTS);
+        $publisher->replace(self::LISTS);
+        $this->assertCount(2, $this->disk->files());
+        $this->assertSame($this->store->read(), $this->storeFor('another-web')->read());
 
-        unlink($this->path);
-        $this->assertNull($this->store->updatedAt());
+        $this->disk->delete($this->disk->files());
+        $this->assertEquals($publisher->publishedAt(), $this->store->updatedAt());
+        $this->assertSame(['exact.test' => true], $this->store->read()['domains']);
     }
 
     #[Test]
-    public function a_directory_at_the_blocklist_path_is_unavailable()
+    public function identical_downloads_keep_their_latest_timestamp_during_an_outage()
     {
-        mkdir($this->path, 0755, true);
+        Carbon::withTestNow(Carbon::now()->subWeek(), fn () => $this->store->replace(self::LISTS));
+        $original = $this->store->read();
 
-        $this->assertNull($this->store->updatedAt());
-        $this->assertNull($this->store->read());
+        Carbon::withTestNow(Carbon::yesterday(), fn () => $this->store->replace(self::LISTS));
+        $lastUpdate = $this->store->publishedAt();
+        $this->assertEquals($lastUpdate, $this->store->updatedAt());
+
+        $this->store->replace(['domains' => ['other.test']] + self::LISTS);
+        $this->disk->delete($this->disk->files());
+
+        $this->assertSame($original, $this->store->read());
+        $this->assertEquals($lastUpdate, $this->store->updatedAt());
+    }
+
+    #[Test]
+    public function a_failed_upload_keeps_the_previous_publication_available_to_new_servers()
+    {
+        $this->store->replace(self::LISTS);
+        $disk = $this->createStub(FilesystemAdapter::class);
+        $disk->method('put')->willReturn(false);
+
+        try {
+            $this->storeFor('scheduler', $disk)->replace(['domains' => ['other.test']] + self::LISTS);
+            $this->fail('Expected publication to fail');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('Could not write', $e->getMessage());
+        }
+
+        $this->assertSame(['exact.test' => true], $this->storeFor('fresh')->read()['domains']);
+    }
+
+    #[Test]
+    public function a_failed_cache_write_still_allows_the_current_registration_to_be_checked()
+    {
+        $this->store->replace(self::LISTS);
+        $files = $this->createStub(Filesystem::class);
+        $files->method('dumpFile')->willThrowException(new IOException('Read-only cache'));
+        $web = $this->storeFor('web', files: $files);
+
+        $result = (new LocalSfsLookup($web))->check(null, 'user@exact.test', null);
+
+        $this->assertTrue($result->success);
+        $this->assertTrue($result->email->blacklisted);
+        $this->assertFileDoesNotExist($this->path);
+    }
+
+    #[Test]
+    public function an_incomplete_publication_keeps_the_last_usable_copy_and_its_timestamp()
+    {
+        Carbon::withTestNow(Carbon::yesterday(), fn () => $this->store->replace(self::LISTS));
+        $original = $this->store->read();
+        $this->store->replace(['domains' => ['other.test']] + self::LISTS);
+        $published = $this->disk->get('lists-0.json');
+        $this->disk->put('lists-0.json', '{}');
+
+        $this->assertSame($original, $this->store->read());
+        $this->assertEquals(Carbon::yesterday(), $this->store->updatedAt());
+        $this->assertNull($this->storeFor('fresh')->read());
+
+        $this->disk->put('lists-0.json', $published);
+        $this->assertSame(['other.test' => true], $this->store->read()['domains']);
+        $this->assertSame(['other.test' => true], $this->storeFor('fresh')->read()['domains']);
     }
 
     #[Test]
@@ -125,6 +208,7 @@ class BlocklistStoreTest extends TestCase
         $this->store->replace(self::LISTS);
         $this->assertTrue($lookup->check('192.0.2.1', null, null)->success);
         unlink($this->path);
-        $this->assertNull($this->store->read());
+        $this->assertTrue($lookup->check('192.0.2.1', null, null)->success);
+        $this->assertFileExists($this->path);
     }
 }

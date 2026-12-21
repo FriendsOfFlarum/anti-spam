@@ -21,6 +21,7 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Filesystem\Factory;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\Filesystem\Filesystem;
@@ -42,6 +43,15 @@ class UpdateBlocklistsTest extends ConsoleTestCase
         $this->app()->getContainer()->instance(Client::class, new Client(['handler' => $handler]));
 
         return $handler;
+    }
+
+    private function setPublicationTime(Carbon $time): void
+    {
+        $this->setting(BlocklistStore::REVISION, json_encode([
+            'slot' => 1,
+            'hash' => hash('sha256', 'lists'),
+            'updatedAt' => $time->timestamp,
+        ]));
     }
 
     private function scheduledUpdate(): Event
@@ -87,18 +97,12 @@ class UpdateBlocklistsTest extends ConsoleTestCase
     {
         $this->config('url', $url);
         $this->setting(SfsMode::SETTING, 'offline');
-        $directory = $this->tmpDir().'/storage/fof-anti-spam';
-        $files = new Filesystem();
-        $files->dumpFile($directory.'/blocklists.php', '<?php return [];');
+        $this->setPublicationTime(Carbon::now());
 
-        try {
-            $event = $this->scheduledUpdate();
-            $this->assertSame($expression, $event->expression);
-            $this->assertTrue($event->withoutOverlapping);
-            $this->assertTrue($event->filtersPass($this->app()->getContainer()));
-        } finally {
-            $files->remove($directory);
-        }
+        $event = $this->scheduledUpdate();
+        $this->assertSame($expression, $event->expression);
+        $this->assertTrue($event->withoutOverlapping);
+        $this->assertTrue($event->filtersPass($this->app()->getContainer()));
     }
 
     private function list(string $entry): Response
@@ -162,7 +166,12 @@ class UpdateBlocklistsTest extends ConsoleTestCase
 
         try {
             $this->assertStringContainsString('updated', $this->runCommand(['command' => self::COMMAND]));
-            $this->assertSame(filemtime($directory.'/blocklists.php'), $store->updatedAt()?->getTimestamp());
+            $disk = $container->make(Factory::class)->disk(BlocklistStore::DISK);
+            $this->assertSame(['lists-1.json'], $disk->files());
+            $this->assertSame('private', $disk->getVisibility('lists-1.json'));
+            $this->assertFileDoesNotExist($directory.'-cache/blocklists.php');
+            $this->assertNotNull($store->publishedAt());
+            $this->assertEquals($store->publishedAt(), $store->updatedAt());
             $this->assertSame('GET', $http->getLastRequest()->getMethod());
             $this->assertSame('https://www.stopforumspam.com/downloads/toxic_usernames_partial.txt', (string) $http->getLastRequest()->getUri());
 
@@ -186,7 +195,7 @@ class UpdateBlocklistsTest extends ConsoleTestCase
                 $this->assertSame($original, $store->read());
             }
         } finally {
-            (new Filesystem())->remove($directory);
+            (new Filesystem())->remove([$directory, $directory.'-cache']);
         }
     }
 }

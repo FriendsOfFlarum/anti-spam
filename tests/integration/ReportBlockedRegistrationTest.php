@@ -104,7 +104,7 @@ class ReportBlockedRegistrationTest extends TestCase
             $this->assertSame([], $this->sfsLookups());
             $this->assertSame([], $this->sfsReports());
         } finally {
-            (new Filesystem())->remove($this->tmpDir().'/storage/fof-anti-spam');
+            (new Filesystem())->remove([$this->tmpDir().'/storage/fof-anti-spam', $this->tmpDir().'/storage/fof-anti-spam-cache']);
         }
     }
 

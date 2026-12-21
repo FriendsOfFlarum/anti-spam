@@ -18,6 +18,7 @@ use Flarum\Audit\Extend\Audit;
 use Flarum\Extend;
 use Flarum\Foundation\AbstractValidator;
 use Flarum\Foundation\Config;
+use Flarum\Foundation\Paths;
 use Flarum\Frontend\Document;
 use Flarum\Gdpr\Extend\UserData as GdprUserData;
 use Flarum\Search\Database\DatabaseSearchDriver;
@@ -34,6 +35,7 @@ use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
+use League\Flysystem\Visibility;
 
 return [
     (new Extend\Frontend('forum'))
@@ -46,8 +48,17 @@ return [
         ->jsDirectory(__DIR__.'/js/dist/admin')
         ->css(__DIR__.'/less/admin.less')
         ->content(function (Document $document): void {
-            $document->payload['fof-anti-spam.blocklistsUpdatedAt'] = resolve(Blocklist\BlocklistStore::class)->updatedAt()?->toIso8601String();
+            $offline = SfsMode::current(resolve(SettingsRepositoryInterface::class)) === SfsMode::Offline;
+            $document->payload['fof-anti-spam.blocklistsUpdatedAt'] = $offline
+                ? resolve(Blocklist\BlocklistStore::class)->updatedAt()?->toIso8601String()
+                : null;
         }),
+
+    (new Extend\Filesystem())
+        ->disk(Blocklist\BlocklistStore::DISK, fn (Paths $paths) => [
+            'root' => $paths->storage.'/fof-anti-spam',
+            'visibility' => Visibility::PRIVATE,
+        ]),
 
     new Extend\Locales(__DIR__.'/locale'),
 
@@ -197,7 +208,7 @@ return [
             $offline = SfsMode::current(resolve(SettingsRepositoryInterface::class)) === SfsMode::Offline;
             $event->when($offline)->withoutOverlapping();
 
-            if ($offline && resolve(Blocklist\BlocklistStore::class)->updatedAt() === null) {
+            if ($offline && resolve(Blocklist\BlocklistStore::class)->publishedAt() === null) {
                 // Try on the next scheduler tick, then at most once an hour until the first download succeeds.
                 $event->everyMinute()->when(fn (CacheRepository $cache) => $cache->add('fof-anti-spam.initial-download', true, 3600));
 
