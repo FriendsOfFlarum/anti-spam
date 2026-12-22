@@ -19,9 +19,13 @@ use FoF\AntiSpam\Api\SfsClient;
 use FoF\AntiSpam\Api\SfsLookupInterface;
 use FoF\AntiSpam\Api\SfsResponse;
 use FoF\AntiSpam\Blocklist\LocalSfsLookup;
+use FoF\AntiSpam\Registration\Decision;
+use FoF\AntiSpam\Registration\PolicyInterface;
+use FoF\AntiSpam\Registration\RegistrationAttempt;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Support\Arr;
+use Psr\Http\Message\ServerRequestInterface;
 
 class StopForumSpam
 {
@@ -60,36 +64,73 @@ class StopForumSpam
     }
 
     /**
-     * Apply the forum's blocking rules to the lookup results. Return false if the lookup fails.
+     * Apply registration policies when a request is provided, even if the lookup is disabled or fails.
+     * Direct calls without a request use only the built-in checks.
      * Before returning true, record the blocked registration and dispatch RegistrationWasBlocked.
      */
-    public function shouldPreventRegistration(?string $ip, ?string $email, ?string $username, ?string $provider = null, ?array $providerData = null): bool
-    {
+    public function shouldPreventRegistration(
+        ?string $ip,
+        ?string $email,
+        ?string $username,
+        ?string $provider = null,
+        ?array $providerData = null,
+        ?ServerRequestInterface $request = null
+    ): bool {
         $lookup = $this->lookupClass($this->settings);
         if ($lookup === SfsClient::class) {
             $lookup = $this->lookupClass($this->container->make(SfsApiSettings::class));
         }
 
-        if ($lookup === null) {
+        $response = $lookup === null ? null : $this->container->make($lookup)->check($ip, $email, $username);
+        $reasons = $this->blockReasons($response);
+
+        // Keep the original evidence for logging and reporting before policies see the response.
+        $sfsData = $response === null ? '{}' : json_encode($response);
+        $decision = $request === null ? Decision::defer() : $this->policyDecision(
+            new RegistrationAttempt($request, $ip, $email, $username, $provider, $response)
+        );
+
+        if ($decision->blocks) {
+            $reasons->reasons[] = BlockReasons::POLICY;
+        }
+
+        if ($decision->allows || $reasons->isEmpty()) {
             return false;
         }
 
-        $sfsResponse = $this->container->make($lookup)->check($ip, $email, $username);
-
-        $reasons = $this->blockReasons($sfsResponse);
-
-        if ($reasons->isEmpty()) {
-            return false;
-        }
-
-        $this->recordBlock(['ip' => $ip, 'email' => $email, 'username' => $username], json_encode($sfsResponse), $provider, $providerData, $reasons);
+        $this->recordBlock(
+            ['ip' => $ip, 'email' => $email, 'username' => $username],
+            $sfsData,
+            $provider,
+            $providerData,
+            $reasons
+        );
 
         return true;
     }
 
-    private function blockReasons(SfsResponse $sfsResponse): BlockReasons
+    private function policyDecision(RegistrationAttempt $attempt): Decision
     {
-        if (! $sfsResponse->success) {
+        $decision = Decision::defer();
+
+        foreach ($this->container->tagged(PolicyInterface::class) as $policy) {
+            $result = $policy->decide($attempt);
+
+            if ($result->blocks) {
+                return $result;
+            }
+
+            if ($result->allows) {
+                $decision = $result;
+            }
+        }
+
+        return $decision;
+    }
+
+    private function blockReasons(?SfsResponse $sfsResponse): BlockReasons
+    {
+        if (! $sfsResponse?->success) {
             return new BlockReasons();
         }
 

@@ -28,7 +28,7 @@ export interface BlockEvidence {
    */
   reasons: string[] | null;
   reasonContext: Record<string, any>;
-  /** The lookup itself failed; there is nothing to explain. */
+  /** A policy may still have blocked the attempt when the lookup failed. */
   lookupFailed: boolean;
 }
 

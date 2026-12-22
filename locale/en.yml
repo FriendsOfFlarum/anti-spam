@@ -257,7 +257,7 @@ fof-anti-spam:
         blocked_asns_help: One per line, or comma separated. Registrations from these networks are refused outright, whether or not the address is listed. StopForumSpam returns the network number on every lookup, and almost nobody browses a forum from a hosting provider. Accepts 31272 or AS31272. Leave empty to record the network without acting on it.
         max_listing_age_label: Ignore listings older than (days)
         max_listing_age_help: A sighting from years ago says little about whoever is registering today. 0 keeps every listing, however old. Blacklisted domains and networks are always honoured regardless of this.
-        lookup_failed: "StopForumSpam could not be reached (first failure {when}). Registrations are being allowed through unchecked until it recovers."
+        lookup_failed: "StopForumSpam could not be reached (first failure {when}). A failed lookup does not block registration. Other registration checks still apply."
         email_hash_label: Use hashed email address
         email_hash_help: Pass a MD5 hash of the email address should you wish to not pass the email address itself. This method bypasses all blacklists, normalisation and obfuscation bypass checks.
 
@@ -294,7 +294,7 @@ fof-anti-spam:
       title: Blocked Registrations
       no-records: No blocked registrations found.
       help: |
-        This page shows all registrations that have been blocked, by StopForumSpam or by the sign-up honeypot. You can view the details of each registration, and if you wish, you can delete the record from the database.
+        This page shows all blocked registrations. You can view the details of each attempt and delete individual records.
       attempted-at: Attempted at
       ip: IP Address
       email: Email Address
@@ -335,6 +335,7 @@ fof-anti-spam:
           blacklisted: Blacklisted
           torExit: Tor exit node
           deniedAsn: Denied network
+          policy: Custom registration policy
           honeypot: Filled in the hidden field
           tooFast: Sent faster than a person could
           formToken: Tampered or reused sign-up form
@@ -375,8 +376,8 @@ fof-anti-spam:
       honeypot:
         refused: "We couldn't complete your registration."
         reload: "Something went wrong with the sign-up form. Please reload the page and try again."
-      stopforumspam:
-        blocked: Details of your registration have been found in a spam prevention database, therefore your registration has been blocked.
+      registration:
+        blocked: Your registration was blocked by the forum's spam filter.
 
     spammer_modal:
       hard_delete_discussions_label: Delete discussions

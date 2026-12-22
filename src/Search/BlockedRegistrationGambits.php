@@ -87,6 +87,7 @@ class BlockedRegistrationGambits
                 BlockReasons::DENIED_ASN,
                 BlockReasons::CONFIDENCE,
                 BlockReasons::FREQUENCY,
+                BlockReasons::POLICY,
                 BlockReasons::HONEYPOT,
                 BlockReasons::TOO_FAST,
                 BlockReasons::FORM_TOKEN,

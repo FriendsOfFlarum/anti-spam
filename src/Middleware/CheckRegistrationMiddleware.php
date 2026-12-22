@@ -101,7 +101,8 @@ class CheckRegistrationMiddleware implements MiddlewareInterface
                 $email,
                 $username,
                 $provider,
-                $providerData
+                $providerData,
+                $request
             );
 
             if ($shouldPrevent) {
@@ -115,7 +116,7 @@ class CheckRegistrationMiddleware implements MiddlewareInterface
     /**
      * The same answer whichever check refused it, so a bot learns nothing about which one it hit.
      */
-    protected function refuse(ServerRequestInterface $request, string $message = 'fof-anti-spam.forum.message.stopforumspam.blocked'): ResponseInterface
+    protected function refuse(ServerRequestInterface $request, string $message = 'fof-anti-spam.forum.message.registration.blocked'): ResponseInterface
     {
         return (new JsonApiFormatter())
             ->format(

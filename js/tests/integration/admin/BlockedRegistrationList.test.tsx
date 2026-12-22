@@ -67,6 +67,17 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+test('a policy block shows its reason even without a StopForumSpam lookup', async () => {
+  const attempts = records(1, ['99']);
+  attempts[0]!.pushAttributes({ reasons: JSON.stringify({ reasons: ['policy'], context: {} }), sfsData: '{}' });
+  find.mockResolvedValueOnce(attempts);
+  const out = await list();
+
+  expect(out.first('.BlockedRegistrations-summaryReasons').textContent).toBe('Custom registration policy');
+  out.click('.BlockedRegistrations-summary');
+  expect(out.first('.BlockEvidence-reasons .BlockEvidence-reason').textContent).toBe('Custom registration policy');
+});
+
 test('each entry has a summary that opens and closes it', async () => {
   const out = await list();
   const selector = '.BlockedRegistrations--item:first-child .BlockedRegistrations-summary';

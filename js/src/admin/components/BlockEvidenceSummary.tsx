@@ -21,25 +21,20 @@ const PREFIX = 'fof-anti-spam.admin.blocked_registrations.evidence';
  */
 export default class BlockEvidenceSummary extends Component<BlockEvidenceSummaryAttrs> {
   view(): Mithril.Children {
-    const evidence = blockEvidence(this.attrs.registration);
+    const { fields, reasons, lookupFailed } = blockEvidence(this.attrs.registration);
 
-    if (evidence.lookupFailed) {
-      return <div className="BlockEvidence BlockEvidence--empty">{app.translator.trans(`${PREFIX}.lookup_failed`)}</div>;
-    }
-
-    // The honeypot refuses before any lookup, so its rows carry a reason and no fields.
-    if (!evidence.fields.length) {
-      return evidence.reasons?.length ? (
-        <div className="BlockEvidence">{this.recordedReasons(evidence.reasons)}</div>
-      ) : (
-        <div className="BlockEvidence BlockEvidence--empty">{app.translator.trans(`${PREFIX}.none`)}</div>
-      );
+    if (!fields.length && !reasons?.length && !lookupFailed) {
+      return <div className="BlockEvidence BlockEvidence--empty">{app.translator.trans(`${PREFIX}.none`)}</div>;
     }
 
     return (
       <div className="BlockEvidence">
-        {this.recordedReasons(evidence.reasons)}
-        <ul className="BlockEvidence-fields">{evidence.fields.map((field) => this.field(field))}</ul>
+        {this.recordedReasons(reasons)}
+        {lookupFailed ? (
+          <div className="BlockEvidence--empty">{app.translator.trans(`${PREFIX}.lookup_failed`)}</div>
+        ) : (
+          fields.length > 0 && <ul className="BlockEvidence-fields">{fields.map((field) => this.field(field))}</ul>
+        )}
       </div>
     );
   }

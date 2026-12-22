@@ -151,8 +151,8 @@ See the [StopForumSpam data licence](https://www.stopforumspam.com/license).
   than leaving you to read raw JSON — the full payloads stay one click away
 - The list is searchable with `key:value` filters (`provider:github`, `reason:blacklisted`,
   `attemptedAt:2026-01-01..2026-02-01`), with the available filters shown as clickable examples
-- If StopForumSpam cannot be reached the registration is allowed through, and the admin panel says
-  so rather than leaving you to guess
+- If StopForumSpam cannot be reached, the admin panel shows a warning. A failed lookup alone
+  does not block registration
 - With an API key, blocked attempts can be reported back to StopForumSpam. Only attempts whose email
   or username StopForumSpam already lists are reported, at most once a day per identity — a block
   from Tor, a denied network, or a score against the address alone is never reported, since none of
@@ -369,6 +369,56 @@ editable and will still save, but the value from `extend.php` is the one that ap
 
 Settings that are not part of the content filter — the StopForumSpam options, the registration
 interval, spamblock defaults — are configured through the admin panel only.
+
+### Registration policies
+
+Register a policy in your forum's `extend.php` to apply your own sign-up rules.
+Flarum resolves the policy and its dependencies from the container.
+
+```php
+use FoF\AntiSpam\Extend\RegistrationPolicy;
+use FoF\AntiSpam\Registration\Decision;
+use FoF\AntiSpam\Registration\PolicyInterface;
+use FoF\AntiSpam\Registration\RegistrationAttempt;
+
+class ForumPolicy implements PolicyInterface
+{
+    public function decide(RegistrationAttempt $attempt): Decision
+    {
+        return $attempt->request->getHeaderLine('User-Agent') === 'ExampleBot/1.0'
+            ? Decision::block()
+            : Decision::defer();
+    }
+}
+
+return [
+    // ... your other extenders ...
+    new RegistrationPolicy(ForumPolicy::class),
+];
+```
+
+Policies run on the `users.create` request after the honeypot and any StopForumSpam lookup,
+before Flarum validates the account. This covers both `/register` and direct API sign-ups.
+FoF skips accounts created by administrators and requests missing both email and username.
+Use `$attempt->request` to read headers or extra sign-up fields. Avoid logging the request
+as it can contain passwords and tokens.
+
+Use the attempt's `ip`, `provider`, `email` and `username` for the values FoF checks. OAuth values
+take precedence over submitted values. Fields can be absent, for example when an extension
+generates a username later.
+
+Policies also run when StopForumSpam is disabled. `$attempt->sfsResponse` is `null` if FoF skipped
+the lookup. A failed lookup returns a response with `success` set to `false`. A successful lookup
+can include results for fields disabled in the admin panel. Treat the response as read-only.
+
+- `Decision::defer()` leaves the decision to the other policies and the built-in checks.
+- `Decision::allow()` overrides the built-in StopForumSpam checks. Other policies can still block
+  the attempt, and normal sign-up validation still applies.
+- `Decision::block()` stops evaluation and wins over any allow. Find these attempts with
+  `reason:policy` in the blocked registrations list.
+
+A policy alone never triggers a spam report. If the StopForumSpam checks would also block
+the attempt, the usual reporting settings apply.
 
 ## How Content Filtering Works
 
