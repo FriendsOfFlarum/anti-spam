@@ -16,8 +16,14 @@ use Flarum\Api\Resource\ForumResource;
 use Flarum\Api\Resource\UserResource;
 use Flarum\Audit\Extend\Audit;
 use Flarum\Extend;
+use Flarum\Foundation\AbstractValidator;
+use Flarum\Foundation\Config;
+use Flarum\Foundation\Paths;
+use Flarum\Frontend\Document;
 use Flarum\Gdpr\Extend\UserData as GdprUserData;
 use Flarum\Search\Database\DatabaseSearchDriver;
+use Flarum\Settings\SettingsRepositoryInterface;
+use Flarum\Settings\SettingsValidator;
 use Flarum\User\Event\Saving as UserSaving;
 use Flarum\User\User;
 use FoF\AntiSpam\Event\MarkedUserAsSpammer;
@@ -26,6 +32,10 @@ use FoF\AntiSpam\Event\RegistrationWasBlocked;
 use FoF\AntiSpam\Extend\ContentFilter as ContentFilterExtender;
 use FoF\Masquerade\Answer as MasqueradeAnswer;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
+use Illuminate\Contracts\Cache\Repository as CacheRepository;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
+use League\Flysystem\Visibility;
 
 return [
     (new Extend\Frontend('forum'))
@@ -36,7 +46,19 @@ return [
     (new Extend\Frontend('admin'))
         ->js(__DIR__.'/js/dist/admin.js')
         ->jsDirectory(__DIR__.'/js/dist/admin')
-        ->css(__DIR__.'/less/admin.less'),
+        ->css(__DIR__.'/less/admin.less')
+        ->content(function (Document $document): void {
+            $offline = SfsMode::current(resolve(SettingsRepositoryInterface::class)) === SfsMode::Offline;
+            $document->payload['fof-anti-spam.blocklistsUpdatedAt'] = $offline
+                ? resolve(Blocklist\BlocklistStore::class)->updatedAt()?->toIso8601String()
+                : null;
+        }),
+
+    (new Extend\Filesystem())
+        ->disk(Blocklist\BlocklistStore::DISK, fn (Paths $paths) => [
+            'root' => $paths->storage.'/fof-anti-spam',
+            'visibility' => Visibility::PRIVATE,
+        ]),
 
     new Extend\Locales(__DIR__.'/locale'),
 
@@ -78,8 +100,18 @@ return [
     (new Extend\Middleware('api'))
         ->add(Middleware\CheckRegistrationMiddleware::class),
 
+    (new Extend\Validator(SettingsValidator::class))
+        ->configure(function (AbstractValidator $flarumValidator, Validator $validator): void {
+            // appendRules() renumbers numeric setting keys. Keep Flarum's rules keyed as submitted.
+            $rules = $validator->getRulesWithoutPlaceholders();
+            $key = str_replace('.', '\.', SfsMode::SETTING);
+            $rules[$key] = [...($rules[$key] ?? []), 'sometimes', 'required', Rule::enum(SfsMode::class)];
+            $validator->setRules($rules);
+        }),
+
     (new Extend\Settings())
         ->default('fof-anti-spam.regionalEndpoint', 'closest')
+        ->default(SfsMode::SETTING, SfsMode::Online->value)
         ->default('fof-anti-spam.sfs-lookup', true)
         ->default('fof-anti-spam.username', false)
         ->default('fof-anti-spam.ip', true)
@@ -171,6 +203,21 @@ return [
         ->schedule(Console\SettleHeldPostsCommand::class, function (ScheduledEvent $event): void {
             $event->everyFiveMinutes();
         })
+        ->command(Console\UpdateBlocklistsCommand::class)
+        ->schedule(Console\UpdateBlocklistsCommand::class, function (ScheduledEvent $event): void {
+            $offline = SfsMode::current(resolve(SettingsRepositoryInterface::class)) === SfsMode::Offline;
+            $event->when($offline);
+
+            if ($offline && resolve(Blocklist\BlocklistStore::class)->publishedAt() === null) {
+                // Start on the next tick and limit retries until the first publication.
+                $event->everyMinute()->when(fn (CacheRepository $cache) => $cache->add('fof-anti-spam.blocklist-retry', true, 3600));
+
+                return;
+            }
+
+            // Spread scheduled checks across the hour.
+            $event->hourlyAt(crc32((string) resolve(Config::class)->url()) % 60);
+        }, ['--if-needed'])
         ->command(Console\PruneBlockedRegistrationsCommand::class)
         ->schedule(Console\PruneBlockedRegistrationsCommand::class, function (ScheduledEvent $event): void {
             $event->daily();

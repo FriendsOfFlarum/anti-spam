@@ -42,8 +42,9 @@ class BlockReasonsTest extends TestCase
         $stub->method('check')->willReturn(new SfsResponse($data));
 
         $container = $this->app()->getContainer();
+        $container->instance(SfsClient::class, $stub);
 
-        return new StopForumSpam($container->make('flarum.settings'), $container->make('events'), $stub);
+        return $container->make(StopForumSpam::class);
     }
 
     private function quietThresholds(): void

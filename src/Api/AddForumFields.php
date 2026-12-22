@@ -18,6 +18,7 @@ use FoF\AntiSpam\Access\DeletePermissions;
 use FoF\AntiSpam\ContentFilter\FlagAccount;
 use FoF\AntiSpam\Honeypot;
 use FoF\AntiSpam\Search\BlockedRegistrationGambits;
+use FoF\AntiSpam\SfsMode;
 use FoF\AntiSpam\StopForumSpam;
 
 class AddForumFields
@@ -76,6 +77,7 @@ class AddForumFields
                     return $context->getActor()->hasPermission('user.spamblock');
                 })
                 ->get(function (mixed $resource, Context $context) {
+                    $canReport = $this->stopForumSpam->canReport();
                     $quarantine = $this->settings->get('fof-anti-spam.actions.moveDiscussionsToTags');
 
                     return [
@@ -84,7 +86,7 @@ class AddForumFields
                             'deletePosts' => (bool) $this->settings->get('fof-anti-spam.actions.deletePosts'),
                             'deleteDiscussions' => (bool) $this->settings->get('fof-anti-spam.actions.deleteDiscussions'),
                             'spamQuarantine' => ($quarantine === null || $quarantine === '[]') ? false : $quarantine,
-                            'reportToSfs' => (bool) $this->settings->get('fof-anti-spam.reportToStopForumSpam'),
+                            'reportToSfs' => $canReport && (bool) $this->settings->get('fof-anti-spam.reportToStopForumSpam'),
                         ],
                         // Deleting the account is the user's own canDelete attribute.
                         'can' => [
@@ -92,14 +94,12 @@ class AddForumFields
                             'deletePosts' => $this->deletePermissions->posts($context->getActor()),
                         ],
                         'stopforumspam' => [
-                            // Reporting needs an API key; checking never did. They are reported
-                            // separately so an admin can tell a quiet forum from a broken one.
-                            'canReport' => $this->stopForumSpam->canReport(),
-                            'lookupEnabled' => (bool) $this->settings->get('fof-anti-spam.sfs-lookup'),
-                            'lookupFailedAt' => $this->settings->get(SfsClient::FAILURE_KEY),
+                            'canReport' => $canReport,
+                            'lookupEnabled' => $this->stopForumSpam->lookupEnabled(),
+                            'lookupFailedAt' => SfsMode::current($this->settings) === SfsMode::Online ? $this->settings->get(SfsClient::FAILURE_KEY) : null,
 
                             // Kept for frontends written against the old payload.
-                            'enabled' => $this->stopForumSpam->canReport(),
+                            'enabled' => $canReport,
                         ]
                     ];
                 }),

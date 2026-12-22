@@ -25,12 +25,15 @@ class StopForumSpamTest extends TestCase
         $this->extension('flarum-flags', 'flarum-approval', 'fof-anti-spam');
     }
 
-    private function createStubSfsClient(SfsResponse $response): SfsClient
+    private function sfsFor(SfsResponse $response): StopForumSpam
     {
         $stub = $this->createStub(SfsClient::class);
         $stub->method('check')->willReturn($response);
 
-        return $stub;
+        $container = $this->app()->getContainer();
+        $container->instance(SfsClient::class, $stub);
+
+        return $container->make(StopForumSpam::class);
     }
 
     private function createSfsResponse(array $data): SfsResponse
@@ -62,11 +65,7 @@ class StopForumSpamTest extends TestCase
             ],
         ]);
 
-        $client = $this->createStubSfsClient($sfsResponse);
-        $settings = $this->app()->getContainer()->make('flarum.settings');
-        $dispatcher = $this->app()->getContainer()->make('events');
-
-        $sfs = new StopForumSpam($settings, $dispatcher, $client);
+        $sfs = $this->sfsFor($sfsResponse);
 
         // Should block because it's a Tor exit node
         $result = $sfs->shouldPreventRegistration('1.2.3.4', 'test@example.com', 'testuser');
@@ -96,11 +95,7 @@ class StopForumSpamTest extends TestCase
             ],
         ]);
 
-        $client = $this->createStubSfsClient($sfsResponse);
-        $settings = $this->app()->getContainer()->make('flarum.settings');
-        $dispatcher = $this->app()->getContainer()->make('events');
-
-        $sfs = new StopForumSpam($settings, $dispatcher, $client);
+        $sfs = $this->sfsFor($sfsResponse);
 
         // Should NOT block because Tor blocking is disabled
         $result = $sfs->shouldPreventRegistration('1.2.3.4', 'test@example.com', 'testuser');
@@ -130,11 +125,7 @@ class StopForumSpamTest extends TestCase
             ],
         ]);
 
-        $client = $this->createStubSfsClient($sfsResponse);
-        $settings = $this->app()->getContainer()->make('flarum.settings');
-        $dispatcher = $this->app()->getContainer()->make('events');
-
-        $sfs = new StopForumSpam($settings, $dispatcher, $client);
+        $sfs = $this->sfsFor($sfsResponse);
 
         // Should NOT block because it's not a Tor exit node and doesn't meet other thresholds
         $result = $sfs->shouldPreventRegistration('1.2.3.4', 'test@example.com', 'testuser');
@@ -162,11 +153,7 @@ class StopForumSpamTest extends TestCase
             ],
         ]);
 
-        $client = $this->createStubSfsClient($sfsResponse);
-        $settings = $this->app()->getContainer()->make('flarum.settings');
-        $dispatcher = $this->app()->getContainer()->make('events');
-
-        $sfs = new StopForumSpam($settings, $dispatcher, $client);
+        $sfs = $this->sfsFor($sfsResponse);
 
         // Should NOT block because there's no IP data
         $result = $sfs->shouldPreventRegistration('1.2.3.4', 'test@example.com', 'testuser');
@@ -203,11 +190,7 @@ class StopForumSpamTest extends TestCase
             ],
         ]);
 
-        $client = $this->createStubSfsClient($sfsResponse);
-        $settings = $this->app()->getContainer()->make('flarum.settings');
-        $dispatcher = $this->app()->getContainer()->make('events');
-
-        $sfs = new StopForumSpam($settings, $dispatcher, $client);
+        $sfs = $this->sfsFor($sfsResponse);
 
         // Should block because frequency threshold is met (not because of Tor)
         $result = $sfs->shouldPreventRegistration('1.2.3.4', 'test@example.com', 'spammer');

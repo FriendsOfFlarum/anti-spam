@@ -16,10 +16,6 @@ use FoF\AntiSpam\Api\SfsClient;
 
 /**
  * Swaps the StopForumSpam client for {@see FakeSfsClient} before the container is built.
- *
- * The binding has to be registered as an extender rather than poked into the container after
- * boot: the middleware pipe is assembled once, and by the time a request is sent it already holds
- * a StopForumSpam instance wired to whatever SfsClient existed at that moment.
  */
 trait FakesStopForumSpam
 {

@@ -95,6 +95,44 @@ Checks new registrations against the [StopForumSpam database](https://www.stopfo
 the account is created. The check is synchronous — it is not queued — so an account cannot be created
 and used in the seconds before a background job would have run.
 
+Choose a mode on the **StopForumSpam** tab. **Online API** preserves the current lookup and
+reporting settings on upgrade. **Disabled** turns off checks, downloads and reporting.
+
+#### Offline blocklists
+
+Your forum checks registrations locally against [downloaded blocklists](https://www.stopforumspam.com/downloads).
+It sends no user data or spam reports to StopForumSpam, even if you have an API key saved.
+
+Offline checks are limited to IP ranges, email domains and username patterns. Checking
+individual email addresses or setting confidence and frequency thresholds requires **Online API**.
+
+**Checks start after the first successful download.** When you save offline mode, Flarum's
+[scheduler](https://docs.flarum.org/scheduler/) starts the first download on its next run,
+usually within a minute. It checks the lists hourly and downloads them once a day or sooner
+if the shared file goes missing. Failed downloads are retried on the next hourly check.
+
+The **StopForumSpam** tab shows the last update and warns if the lists are missing or more than
+two days old. If an update fails, your forum keeps using the last available lists.
+
+To download the lists immediately, run `php flarum fof:anti-spam:update-blocklists` from
+your Flarum installation directory.
+
+Avoid clearing Flarum's cache during a blocklist update. Doing so can let a second update
+start before the first one finishes.
+
+If you use **multiple servers or containers**, run one scheduler. Run manual updates on the
+same instance unless all instances running updates share a cache that supports atomic locks.
+
+Each server needs access to the private Flarum disk `fof-anti-spam-blocklists` before it can
+check registrations. Use a shared driver or mount the same persistent storage at
+`storage/fof-anti-spam`. With the local driver, run the scheduler and PHP workers under the
+same user ID. Keep `storage/fof-anti-spam-cache` writable on each server so it can check
+registrations locally, even during a storage outage.
+
+See the [StopForumSpam data licence](https://www.stopforumspam.com/license).
+
+#### Online API
+
 - **No API key is required to check registrations.** A key is only needed to submit spammers back to
   the database. Without one you still get listings, blacklists, the toxic domain, username and
   network wildcards, Tor exit node detection and confidence scoring

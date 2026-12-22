@@ -19,7 +19,7 @@ use Illuminate\Contracts\Cache\Store;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
 
-class SfsClient
+class SfsClient implements SfsLookupInterface
 {
     public const KEY = 'fof-anti-spam.api_key';
 
@@ -175,7 +175,8 @@ class SfsClient
 
     public function report(array $data): ResponseInterface
     {
-        $data['api_key'] = $this->settings->get(self::KEY);
+        // Queued reports supply the key checked against the primary database.
+        $data['api_key'] ??= $this->settings->get(self::KEY);
 
         return $this->call('https://www.stopforumspam.com/add.php', $data);
     }
