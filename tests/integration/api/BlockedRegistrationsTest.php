@@ -93,6 +93,27 @@ class BlockedRegistrationsTest extends TestCase
     }
 
     #[Test]
+    public function permission_to_view_registrations_does_not_disclose_admin_explanations()
+    {
+        $this->app();
+        BlockedRegistration::whereKey(1)->update([
+            'reasons' => json_encode([
+                'reasons' => ['blacklisted', 'policy'],
+                'context' => ['blacklistedFields' => ['ip'], 'policyExplanation' => 'Internal note'],
+            ]),
+        ]);
+
+        $response = $this->send($this->request('GET', '/api/blocked-registrations', ['authenticatedAs' => 3]));
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertStringNotContainsString('Internal note', (string) $response->getBody());
+        $entry = collect(json_decode((string) $response->getBody(), true)['data'])->firstWhere('id', '1');
+        $this->assertSame([
+            'reasons' => ['blacklisted', 'policy'],
+            'context' => ['blacklistedFields' => ['ip']],
+        ], json_decode($entry['attributes']['reasons'], true));
+    }
+
+    #[Test]
     public function the_attempt_time_survives_serialization()
     {
         $response = $this->send(

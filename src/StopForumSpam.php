@@ -92,6 +92,10 @@ class StopForumSpam
 
         if ($decision->blocks) {
             $reasons->reasons[] = BlockReasons::POLICY;
+
+            if ($decision->explanation !== null) {
+                $reasons->context['policyExplanation'] = $decision->explanation;
+            }
         }
 
         if ($decision->allows || $reasons->isEmpty()) {

@@ -164,6 +164,18 @@ class BlockedRegistrationFiltersTest extends TestCase
     }
 
     #[Test]
+    public function an_explanation_is_not_itself_a_reason()
+    {
+        $this->app();
+        BlockedRegistration::whereKey(1)->update([
+            'reasons' => json_encode(['reasons' => ['policy'], 'context' => ['policyExplanation' => 'frequency']]),
+        ]);
+
+        $this->assertSame(['1'], $this->ids(['filter' => ['reason' => 'policy']]));
+        $this->assertSame(['2'], $this->ids(['filter' => ['reason' => 'frequency']]));
+    }
+
+    #[Test]
     public function a_reason_filter_matches_whole_names_only()
     {
         // 'tor' must not match 'torExit' by substring.

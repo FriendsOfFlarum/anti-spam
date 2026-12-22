@@ -386,7 +386,7 @@ class ForumPolicy implements PolicyInterface
     public function decide(RegistrationAttempt $attempt): Decision
     {
         return $attempt->request->getHeaderLine('User-Agent') === 'ExampleBot/1.0'
-            ? Decision::block()
+            ? Decision::block('ExampleBot matched the local bot list')
             : Decision::defer();
     }
 }
@@ -416,6 +416,10 @@ can include results for fields disabled in the admin panel. Treat the response a
   the attempt, and normal sign-up validation still applies.
 - `Decision::block()` stops evaluation and wins over any allow. Find these attempts with
   `reason:policy` in the blocked registrations list.
+
+You can pass a short explanation to `Decision::block()`. Only administrators see it in the
+registration details. Visitors get the usual spam filter message. FoF stores up to 300 characters
+of plain text. Keep personal data and credentials out of the explanation.
 
 A policy alone never triggers a spam report. If the StopForumSpam checks would also block
 the attempt, the usual reporting settings apply.

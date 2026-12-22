@@ -76,7 +76,25 @@ test('a policy block shows its reason even without a StopForumSpam lookup', asyn
   expect(out.first('.BlockedRegistrations-summaryReasons').textContent).toBe('Custom registration policy');
   out.click('.BlockedRegistrations-summary');
   expect(out.first('.BlockEvidence-reasons .BlockEvidence-reason').textContent).toBe('Custom registration policy');
+  expect(out).not.toHaveElement('.BlockEvidence-policyExplanation');
 });
+
+test.each(['{}', '{"success":false}', '{"success":true,"email":{"blacklisted":true}}'])(
+  'a policy explanation is plain text in the details with SFS data %s',
+  async (sfsData) => {
+    const attempts = records(1, ['98']);
+    const policyExplanation = 'Forum score < 1 <b>review</b>';
+    attempts[0]!.pushAttributes({ reasons: JSON.stringify({ reasons: ['policy'], context: { policyExplanation } }), sfsData });
+    find.mockResolvedValueOnce(attempts);
+    const out = await list();
+
+    expect(out.first('.BlockedRegistrations-summaryReasons').textContent).toBe('Custom registration policy');
+    out.click('.BlockedRegistrations-summary');
+    expect(out.first('.BlockEvidence-policyExplanation').textContent).toBe(policyExplanation);
+    expect(out).not.toHaveElement('.BlockEvidence-policyExplanation b');
+    expect(out.first('.BlockEvidence').textContent.includes('lookup failed')).toBe(JSON.parse(sfsData).success === false);
+  }
+);
 
 test('each entry has a summary that opens and closes it', async () => {
   const out = await list();

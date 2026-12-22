@@ -21,15 +21,18 @@ const PREFIX = 'fof-anti-spam.admin.blocked_registrations.evidence';
  */
 export default class BlockEvidenceSummary extends Component<BlockEvidenceSummaryAttrs> {
   view(): Mithril.Children {
-    const { fields, reasons, lookupFailed } = blockEvidence(this.attrs.registration);
+    const { fields, reasons, reasonContext, lookupFailed } = blockEvidence(this.attrs.registration);
 
     if (!fields.length && !reasons?.length && !lookupFailed) {
       return <div className="BlockEvidence BlockEvidence--empty">{app.translator.trans(`${PREFIX}.none`)}</div>;
     }
 
+    const explanation = reasonContext.policyExplanation;
+
     return (
       <div className="BlockEvidence">
         {this.recordedReasons(reasons)}
+        {typeof explanation === 'string' && <div className="BlockEvidence-policyExplanation">{explanation}</div>}
         {lookupFailed ? (
           <div className="BlockEvidence--empty">{app.translator.trans(`${PREFIX}.lookup_failed`)}</div>
         ) : (

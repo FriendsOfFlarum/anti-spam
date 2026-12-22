@@ -87,6 +87,30 @@ class RegistrationPolicyTest extends TestCase
     }
 
     #[Test]
+    public function the_explanation_is_shown_to_the_admin_and_kept_out_of_the_signup_response()
+    {
+        $this->setting(SfsMode::SETTING, 'disabled');
+        $this->policy(Decision::block('Forum score below threshold'));
+
+        $response = $this->send($this->request('POST', '/register', [
+            'json' => ['username' => 'visitor', 'email' => 'visitor@example.com', 'password' => 'too-obscure'],
+        ]));
+
+        $this->assertSame(422, $response->getStatusCode());
+        $this->assertStringNotContainsString('Forum score below threshold', (string) $response->getBody());
+        $this->assertSame(
+            $this->app()->getContainer()->make('translator')->trans('fof-anti-spam.forum.message.registration.blocked'),
+            json_decode((string) $response->getBody(), true)['errors'][0]['detail']
+        );
+
+        $log = $this->send($this->request('GET', '/api/blocked-registrations', ['authenticatedAs' => 1]));
+        $entry = json_decode((string) $log->getBody(), true)['data'][0]['attributes'];
+        $reasons = json_decode($entry['reasons'], true);
+        $this->assertSame(['policy'], $reasons['reasons']);
+        $this->assertSame('Forum score below threshold', $reasons['context']['policyExplanation']);
+    }
+
+    #[Test]
     public function direct_checks_without_a_request_only_apply_the_builtin_rules()
     {
         $this->knownSpammer('visitor');
@@ -153,12 +177,13 @@ class RegistrationPolicyTest extends TestCase
     public function a_matching_lookup_produces_one_record_and_one_report(bool $policyBlocks, array $expectedReasons)
     {
         $this->knownSpammer('visitor');
-        $this->policy($policyBlocks ? Decision::block() : Decision::defer());
+        $this->policy($policyBlocks ? Decision::block('Local rule matched') : Decision::defer());
 
         $this->assertSame(422, $this->register());
         $reasons = json_decode(BlockedRegistration::sole()->reasons, true)['reasons'];
         $this->assertSame($expectedReasons, $reasons);
         $this->assertCount(1, $this->sfsReports());
+        $this->assertStringNotContainsString('Local rule matched', json_encode($this->sfsReports()));
     }
 
     #[Test]
