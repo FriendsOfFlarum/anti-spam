@@ -3,6 +3,7 @@ import type { SettingsComponentOptions } from 'flarum/admin/components/AdminPage
 import type { TabItem } from 'flarum/common/components/Tabs';
 import type ItemList from 'flarum/common/utils/ItemList';
 import type Mithril from 'mithril';
+import { SfsMode } from '../utils/sfsMode';
 export default class AntiSpamSettingsPage extends ExtensionPage {
     static readonly BLOCKED_REGISTRATIONS_TAB = "blocked-registrations";
     /** Read from the unsaved values. */
@@ -10,11 +11,13 @@ export default class AntiSpamSettingsPage extends ExtensionPage {
     oninit(vnode: Mithril.Vnode<ExtensionPageAttrs, this>): void;
     pageTabItems(): ItemList<TabItem>;
     pageTabContent(tab: string, vnode: Mithril.VnodeDOM<ExtensionPageAttrs, this>): Mithril.Children;
+    sfsMode(): SfsMode;
+    settingsSections(tab?: string | null): ItemList<Mithril.Children>;
     buildSettingComponent(entry: ((this: this) => Mithril.Children) | SettingsComponentOptions): Mithril.Children;
     /**
      * Lookups fail open, so the admin needs to know when sign-ups have been going unchecked.
      */
-    lookupFailureWarning(): Mithril.Children;
+    sfsStatus(): Mithril.Children;
     /**
      * Read the way core's Switch reads it: the stored value is the string '0' once switched off.
      */
