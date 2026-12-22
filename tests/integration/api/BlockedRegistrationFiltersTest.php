@@ -49,7 +49,7 @@ class BlockedRegistrationFiltersTest extends TestCase
                 [
                     'id' => 1, 'ip' => '10.0.0.1', 'email' => 'first@spam.example', 'username' => 'alpha',
                     'provider' => 'flarum', 'attempted_at' => '2026-01-10 09:00:00',
-                    'reasons' => '{"reasons":["blacklisted"],"context":{}}',
+                    'reasons' => '{"reasons":["blacklisted"],"context":{"blacklistedFields":["email"]}}',
                 ],
                 [
                     'id' => 2, 'ip' => '10.0.0.2', 'email' => 'second@spam.example', 'username' => 'beta',
@@ -154,6 +154,13 @@ class BlockedRegistrationFiltersTest extends TestCase
         // Row 3 predates the reasons column. We do not know why it was blocked, so it must not
         // be swept into a filter for a specific rule.
         $this->assertNotContains('3', $this->ids(['filter' => ['reason' => 'blacklisted']]));
+    }
+
+    #[Test]
+    public function a_reason_filter_matches_only_entries_in_the_reasons_array()
+    {
+        $this->assertSame([], $this->ids(['filter' => ['reason' => 'email']]));
+        $this->assertSame([], $this->ids(['filter' => ['reason' => 'reasons']]));
     }
 
     #[Test]

@@ -42,10 +42,9 @@ class ReasonFilter implements FilterInterface
 
         $state->getQuery()->where(function (Builder $query) use ($reasons, $negate): void {
             foreach ($reasons as $reason) {
-                // The column holds {"reasons":["blacklisted",...],"context":{...}}. Matching the
-                // quoted name keeps `torExit` from matching a substring of some other rule, and
-                // avoids depending on JSON functions the older supported databases may lack.
-                $pattern = '%"'.addcslashes($reason, '%_\\').'"%';
+                // Match only the rule names in the JSON written by BlockReasons.
+                // A field or explanation in the context can have the same name.
+                $pattern = '{"reasons":[%"'.addcslashes($reason, '%_\\').'"%],"context":%';
 
                 $negate
                     ? $query->where('reasons', 'not like', $pattern)
