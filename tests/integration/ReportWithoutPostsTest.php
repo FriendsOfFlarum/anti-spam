@@ -92,17 +92,18 @@ class ReportWithoutPostsTest extends TestCase
     }
 
     #[Test]
-    #[TestWith(['offline'])]
-    #[TestWith(['disabled'])]
-    #[TestWith(['invalid'])]
-    public function a_queued_report_rechecks_the_mode_even_if_the_worker_cached_online_settings(string $mode)
+    #[TestWith([SfsMode::SETTING, 'offline'])]
+    #[TestWith([SfsMode::SETTING, 'disabled'])]
+    #[TestWith([SfsMode::SETTING, 'invalid'])]
+    #[TestWith([SfsClient::KEY, ''])]
+    public function a_queued_report_rechecks_permission_even_if_the_worker_cached_online_settings(string $key, string $value)
     {
         $this->setting(SfsClient::KEY, 'a-real-key');
         $container = $this->app()->getContainer();
         $job = new ReportSpammerJob('never_posted', 'never@machine.local', '203.0.113.9');
 
         $this->assertSame('online', $container->make('flarum.settings')->get(SfsMode::SETTING));
-        $container->make(DatabaseSettingsRepository::class)->set(SfsMode::SETTING, $mode);
+        $container->make(DatabaseSettingsRepository::class)->set($key, $value);
         $container->call([$job, 'handle']);
 
         $this->assertSame([], $this->sfsReports());

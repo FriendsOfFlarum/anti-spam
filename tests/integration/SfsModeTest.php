@@ -13,12 +13,20 @@ namespace FoF\AntiSpam\Tests\integration;
 
 use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\Testing\integration\TestCase;
+use FoF\AntiSpam\Api\SfsClient;
+use FoF\AntiSpam\Job\ReportSpammerJob;
 use FoF\AntiSpam\SfsMode;
+use FoF\AntiSpam\StopForumSpam;
+use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\SQLiteConnection;
+use PDO;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 
 class SfsModeTest extends TestCase
 {
+    use FakesStopForumSpam;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -45,6 +53,37 @@ class SfsModeTest extends TestCase
         }
 
         $this->assertSame(204, $this->save(['fof-anti-spam.username' => '1']));
+    }
+
+    #[Test]
+    #[TestWith(['offline'])]
+    #[TestWith(['disabled'])]
+    public function a_stale_online_replica_cannot_authorize_lookups_or_reports(string $mode)
+    {
+        $this->fakeStopForumSpam();
+        $this->setting(SfsClient::KEY, 'test-key');
+        $container = $this->app()->getContainer();
+        $this->assertSame('online', $container->make(SettingsRepositoryInterface::class)->get(SfsMode::SETTING));
+
+        $connection = function (string $mode): PDO {
+            $pdo = new PDO('sqlite::memory:');
+            $pdo->exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)');
+            $insert = $pdo->prepare('INSERT INTO settings VALUES (?, ?)');
+            $insert->execute([SfsMode::SETTING, $mode]);
+            $insert->execute([SfsClient::KEY, 'test-key']);
+
+            return $pdo;
+        };
+        $database = new SQLiteConnection($connection($mode));
+        $database->setReadPdo($connection('online'));
+        $container->instance(ConnectionInterface::class, $database);
+
+        $container->make(StopForumSpam::class)->shouldPreventRegistration('192.0.2.1', 'user@example.test', 'someone');
+        $container->call([new ReportSpammerJob('someone', 'user@example.test', '192.0.2.1'), 'handle']);
+
+        $this->assertSame([], $this->sfsLookups());
+        $this->assertSame([], $this->sfsReports());
+        $this->assertFalse($container->resolved(SfsClient::class));
     }
 
     #[Test]

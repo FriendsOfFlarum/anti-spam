@@ -11,8 +11,10 @@
 
 namespace FoF\AntiSpam\Tests\integration\api;
 
+use Flarum\Settings\DatabaseSettingsRepository;
 use Flarum\Testing\integration\TestCase;
 use FoF\AntiSpam\Api\SfsClient;
+use FoF\AntiSpam\Job\ReportSpammerJob;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -68,6 +70,26 @@ class SfsRequestPayloadTest extends TestCase
         parse_str((string) $history[0]['request']->getBody(), $fields);
 
         return $fields;
+    }
+
+    #[Test]
+    public function queued_reports_use_the_current_key_even_when_the_worker_cached_an_old_one()
+    {
+        $this->setting(SfsClient::KEY, 'old-key');
+        $container = $this->app()->getContainer();
+        $http = new MockHandler([new Response(200)]);
+        $container->instance(SfsClient::class, new SfsClient(
+            $container->make('flarum.settings'),
+            $container->make(Store::class),
+            $container->make(LoggerInterface::class),
+            new Client(['handler' => HandlerStack::create($http)])
+        ));
+
+        $container->make(DatabaseSettingsRepository::class)->set(SfsClient::KEY, 'new-key');
+        $container->call([new ReportSpammerJob('someone', 'user@example.test', '192.0.2.1'), 'handle']);
+
+        parse_str((string) $http->getLastRequest()->getBody(), $fields);
+        $this->assertSame('new-key', $fields['api_key']);
     }
 
     #[Test]
