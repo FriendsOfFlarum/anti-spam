@@ -114,6 +114,9 @@ if the shared file goes missing. Failed downloads are retried on the next hourly
 The **StopForumSpam** tab shows the last update and warns if the lists are missing or more than
 two days old. If an update fails, your forum keeps using the last available lists.
 
+To download the lists immediately, run `php flarum fof:anti-spam:update-blocklists` from
+your Flarum installation directory.
+
 Avoid clearing Flarum's cache during a blocklist update. Doing so can let a second update
 start before the first one finishes.
 
