@@ -229,6 +229,7 @@ class RegistrationPolicyTest extends TestCase
 
         // Core builds the internal users.create request from the server environment.
         $server = $_SERVER;
+
         try {
             $_SERVER['HTTP_USER_AGENT'] = 'Forum Browser';
             $response = $this->send($this->request('POST', '/register', [
