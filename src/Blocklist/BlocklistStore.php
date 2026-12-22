@@ -26,6 +26,7 @@ use Symfony\Component\Filesystem\Filesystem;
 
 /**
  * @phpstan-type Lists array{networks: list<string>, domains: array<string, true>, partialDomains: list<string>, usernames: list<string>}
+ * @phpstan-type Revision array{slot: int, hash: string, updatedAt: int}
  * @phpstan-type Snapshot array{hash: string, updatedAt: int, lists: Lists}
  */
 class BlocklistStore
@@ -104,7 +105,7 @@ class BlocklistStore
         return $this->snapshot()['lists'] ?? null;
     }
 
-    /** @return array{slot: int, hash: string, updatedAt: int}|null */
+    /** @return Revision|null */
     private function revision(bool $fromPrimary = false): ?array
     {
         // Under the update lock, both cached settings and replicas can predate the last publication.
@@ -136,18 +137,9 @@ class BlocklistStore
             return $cached;
         }
 
-        // Only delay retries on a server that can still check registrations locally.
-        if ($cached && ! $sameLists && $this->localCache->get(self::FAILED_REVISION) === $revision) {
-            return $cached;
-        }
-
         // An identical download still advances the timestamp of the last usable copy.
-        $lists = $sameLists ? $cached['lists'] : $this->load($revision['slot'], $revision['hash']);
+        $lists = $sameLists ? $cached['lists'] : $this->load($revision, $cached !== null);
         if ($lists === null) {
-            if ($cached) {
-                $this->localCache->put(self::FAILED_REVISION, $revision, self::RETRY_SECONDS);
-            }
-
             return $cached;
         }
 
@@ -157,12 +149,21 @@ class BlocklistStore
         return $snapshot;
     }
 
-    /** @return Lists|null */
-    private function load(int $slot, string $hash): ?array
+    /**
+     * Only delay retries on a server that can still check registrations locally.
+     *
+     * @param Revision $revision
+     * @return Lists|null
+     */
+    private function load(array $revision, bool $hasFallback): ?array
     {
+        if ($hasFallback && $this->localCache->get(self::FAILED_REVISION) === $revision) {
+            return null;
+        }
+
         try {
-            $json = $this->disks->disk(self::DISK)->get("lists-$slot.json");
-            if ($json === null || hash('sha256', $json) !== $hash) {
+            $json = $this->disks->disk(self::DISK)->get("lists-{$revision['slot']}.json");
+            if ($json === null || hash('sha256', $json) !== $revision['hash']) {
                 throw new RuntimeException('Missing or incomplete StopForumSpam blocklists.');
             }
 
@@ -173,6 +174,10 @@ class BlocklistStore
             return $lists;
         } catch (\Exception $e) {
             $this->log->warning('[FoF Anti Spam] Could not load blocklists: '.$e->getMessage());
+
+            if ($hasFallback) {
+                $this->localCache->put(self::FAILED_REVISION, $revision, self::RETRY_SECONDS);
+            }
 
             return null;
         }
