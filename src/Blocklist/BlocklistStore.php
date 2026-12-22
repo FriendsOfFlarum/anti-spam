@@ -14,6 +14,8 @@ namespace FoF\AntiSpam\Blocklist;
 use Carbon\Carbon;
 use Flarum\Foundation\Paths;
 use Flarum\Settings\SettingsRepositoryInterface;
+use Illuminate\Container\Attributes\Give;
+use Illuminate\Contracts\Cache\Store;
 use Illuminate\Contracts\Filesystem\Factory;
 use Illuminate\Database\ConnectionInterface;
 use League\Flysystem\Visibility;
@@ -31,6 +33,9 @@ class BlocklistStore
     public const DISK = 'fof-anti-spam-blocklists';
     public const REVISION = 'fof-anti-spam.blocklistRevision';
 
+    private const FAILED_REVISION = 'fof-anti-spam.failed-blocklist-revision';
+    private const RETRY_SECONDS = 60;
+
     private string $path;
 
     public function __construct(
@@ -39,6 +44,7 @@ class BlocklistStore
         private Factory $disks,
         private SettingsRepositoryInterface $settings,
         private ConnectionInterface $database,
+        #[Give('cache.filestore')] private Store $localCache,
         private LoggerInterface $log
     ) {
         $this->path = $paths->storage.'/fof-anti-spam-cache/blocklists.php';
@@ -130,9 +136,18 @@ class BlocklistStore
             return $cached;
         }
 
+        // Only delay retries on a server that can still check registrations locally.
+        if ($cached && ! $sameLists && $this->localCache->get(self::FAILED_REVISION) === $revision) {
+            return $cached;
+        }
+
         // An identical download still advances the timestamp of the last usable copy.
         $lists = $sameLists ? $cached['lists'] : $this->load($revision['slot'], $revision['hash']);
         if ($lists === null) {
+            if ($cached) {
+                $this->localCache->put(self::FAILED_REVISION, $revision, self::RETRY_SECONDS);
+            }
+
             return $cached;
         }
 

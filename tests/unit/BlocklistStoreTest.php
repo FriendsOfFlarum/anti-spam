@@ -18,8 +18,10 @@ use Flarum\Settings\DatabaseSettingsRepository;
 use Flarum\Settings\MemoryCacheSettingsRepository;
 use FoF\AntiSpam\Blocklist\BlocklistStore;
 use FoF\AntiSpam\Blocklist\LocalSfsLookup;
+use Illuminate\Cache\FileStore;
 use Illuminate\Contracts\Filesystem\Factory;
 use Illuminate\Database\SQLiteConnection;
+use Illuminate\Filesystem\Filesystem as LocalFiles;
 use Illuminate\Filesystem\FilesystemAdapter;
 use League\Flysystem\Filesystem as Flysystem;
 use League\Flysystem\InMemory\InMemoryFilesystemAdapter;
@@ -71,8 +73,9 @@ class BlocklistStoreTest extends TestCase
         $paths = new Paths(['base' => __DIR__, 'public' => __DIR__, 'storage' => $this->storage.'/'.$node]);
         $disks = $this->createStub(Factory::class);
         $disks->method('disk')->willReturn($disk ?? $this->disk);
+        $cache = new FileStore(new LocalFiles(), $paths->storage.'/cache');
 
-        return new BlocklistStore($paths, $files ?? new Filesystem(), $disks, $this->settings, $this->database, new NullLogger());
+        return new BlocklistStore($paths, $files ?? new Filesystem(), $disks, $this->settings, $this->database, $cache, new NullLogger());
     }
 
     protected function tearDown(): void
@@ -210,21 +213,46 @@ class BlocklistStoreTest extends TestCase
     }
 
     #[Test]
-    public function an_incomplete_publication_keeps_the_last_usable_copy_and_its_timestamp()
+    public function only_the_server_falling_back_to_cached_lists_waits_a_minute_to_retry()
     {
         Carbon::withTestNow(Carbon::yesterday(), fn () => $this->store->replace(self::LISTS));
         $original = $this->store->read();
+        $other = $this->storeFor('other-web');
+        $this->assertSame($original, $other->read());
         $this->store->replace(['domains' => ['other.test']] + self::LISTS);
         $published = $this->disk->get('lists-0.json');
         $this->disk->put('lists-0.json', '{}');
 
-        $this->assertSame($original, $this->store->read());
+        $now = Carbon::now();
+        $this->assertSame($original, Carbon::withTestNow($now, $this->store->read(...)));
         $this->assertEquals(Carbon::yesterday(), $this->store->updatedAt());
         $this->assertNull($this->storeFor('fresh')->read());
 
         $this->disk->put('lists-0.json', $published);
-        $this->assertSame(['other.test' => true], $this->store->read()['domains']);
+        $this->assertSame(['other.test' => true], $other->read()['domains']);
         $this->assertSame(['other.test' => true], $this->storeFor('fresh')->read()['domains']);
+
+        $web = $this->storeFor('web');
+        $this->assertSame($original, Carbon::withTestNow($now->copy()->addSeconds(59), $web->read(...)));
+        $recovered = Carbon::withTestNow($now->copy()->addMinute(), $web->read(...));
+        $this->assertSame(['other.test' => true], $recovered['domains']);
+    }
+
+    #[Test]
+    public function a_new_publication_bypasses_the_cooldown_even_if_the_contents_are_identical()
+    {
+        $this->store->replace(self::LISTS);
+        $original = $this->store->read();
+        $new = ['domains' => ['other.test']] + self::LISTS;
+        $this->store->replace($new);
+
+        $disk = $this->createMock(FilesystemAdapter::class);
+        $disk->expects($this->once())->method('get')->willThrowException(new RuntimeException('Offline'));
+        $this->assertSame($original, $this->storeFor('web', $disk)->read());
+        $this->assertSame($original, $this->storeFor('web', $disk)->read());
+
+        $this->store->replace($new);
+        $this->assertSame(['other.test' => true], $this->store->read()['domains']);
     }
 
     #[Test]
