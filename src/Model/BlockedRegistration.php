@@ -23,7 +23,7 @@ use FoF\AntiSpam\BlockReasons;
  * @property string $username
  * @property string $data
  * @property string|null $provider
- * @property string|false $provider_data
+ * @property string|false|null $provider_data
  * @property string|null $reasons
  * @property Carbon $attempted_at
  */
@@ -51,7 +51,7 @@ class BlockedRegistration extends AbstractModel
         $blocked->username = $username;
         $blocked->data = $data;
         $blocked->provider = $provider;
-        $blocked->provider_data = json_encode($providerData);
+        $blocked->provider_data = $providerData === null ? null : json_encode($providerData);
         // Null rather than an empty structure when nothing was recorded, so the frontend can
         // tell "blocked before we recorded reasons" from "blocked for no recorded reason".
         $blocked->reasons = $reasons !== null && ! $reasons->isEmpty() ? json_encode($reasons->toArray()) : null;

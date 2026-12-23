@@ -86,7 +86,38 @@ class RegistrationPolicyTest extends TestCase
         $block = BlockedRegistration::sole();
         $this->assertSame(['reasons' => ['policy'], 'context' => []], json_decode($block->reasons, true));
         $this->assertSame('{}', $block->data);
-        $this->assertArrayNotHasKey('password', json_decode($block->provider_data, true));
+        $this->assertNull($block->provider_data);
+    }
+
+    #[Test]
+    #[TestWith(['flarum'])]
+    #[TestWith(['github'])]
+    public function a_policy_only_block_keeps_form_fields_and_provider_payloads_out_of_the_log(string $provider)
+    {
+        $this->prepareDatabase([
+            User::class => [['id' => 3, 'username' => 'moderator', 'email' => 'mod@example.com', 'is_email_confirmed' => true]],
+            'group_user' => [['user_id' => 3, 'group_id' => 4]],
+            'group_permission' => [['permission' => 'fof-anti-spam.viewBlockedRegistrations', 'group_id' => 4]],
+        ]);
+        $this->setting(SfsMode::SETTING, 'disabled');
+        $this->policy(Decision::block());
+        $fields = ['inviteCode' => 'private-invitation', 'fof_as_token' => 'private-form-token'];
+
+        if ($provider === 'github') {
+            $token = RegistrationToken::generate($provider, '1234', [], ['access_token' => 'private-credential']);
+            $token->save();
+            $fields['token'] = $token->token;
+        }
+
+        $this->assertSame(422, $this->register($fields));
+        $this->assertNull(BlockedRegistration::sole()->provider_data);
+
+        $log = $this->send($this->request('GET', '/api/blocked-registrations', ['authenticatedAs' => 3]));
+        $this->assertSame(200, $log->getStatusCode());
+        $this->assertStringNotContainsString('private-', (string) $log->getBody());
+        $entry = json_decode((string) $log->getBody(), true)['data'][0]['attributes'];
+        $this->assertSame($provider, $entry['provider']);
+        $this->assertNull($entry['providerData']);
     }
 
     #[Test]
@@ -183,7 +214,9 @@ class RegistrationPolicyTest extends TestCase
         $this->policy($policyBlocks ? Decision::block('Local rule matched') : Decision::defer());
 
         $this->assertSame(422, $this->register());
-        $reasons = json_decode(BlockedRegistration::sole()->reasons, true)['reasons'];
+        $block = BlockedRegistration::sole();
+        $this->assertArrayNotHasKey('password', json_decode($block->provider_data, true));
+        $reasons = json_decode($block->reasons, true)['reasons'];
         $this->assertSame($expectedReasons, $reasons);
         $this->assertCount(1, $this->sfsReports());
         $this->assertStringNotContainsString('Local rule matched', json_encode($this->sfsReports()));

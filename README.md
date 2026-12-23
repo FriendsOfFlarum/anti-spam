@@ -425,8 +425,9 @@ You can pass a short explanation to `Decision::block()`. Only administrators see
 registration details. Visitors get the usual spam filter message. FoF stores up to 300 characters
 of plain text. Keep personal data and credentials out of the explanation.
 
-A policy alone never triggers a spam report. If the StopForumSpam checks would also block
-the attempt, the usual reporting settings apply.
+When only a policy blocks a sign-up, FoF omits the form and provider payload from the log
+and sends no spam report. If StopForumSpam checks also block the attempt, the usual logging
+and reporting settings apply.
 
 ## How Content Filtering Works
 

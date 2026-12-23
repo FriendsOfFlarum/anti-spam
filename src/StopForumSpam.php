@@ -91,6 +91,11 @@ class StopForumSpam
         );
 
         if ($decision->blocks) {
+            // A policy alone needs only the identity already recorded in separate columns.
+            if ($reasons->isEmpty()) {
+                $providerData = null;
+            }
+
             $reasons->reasons[] = BlockReasons::POLICY;
 
             if ($decision->explanation !== null) {
