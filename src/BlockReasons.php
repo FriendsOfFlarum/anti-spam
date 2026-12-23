@@ -25,6 +25,7 @@ class BlockReasons
     public const BLACKLISTED = 'blacklisted';
     public const TOR_EXIT = 'torExit';
     public const DENIED_ASN = 'deniedAsn';
+    public const POLICY = 'policy';
 
     // The honeypot: what the client did, never anything about the identity it typed in.
     public const HONEYPOT = 'honeypot';

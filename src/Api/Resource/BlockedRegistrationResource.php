@@ -11,6 +11,7 @@
 
 namespace FoF\AntiSpam\Api\Resource;
 
+use Flarum\Api\Context;
 use Flarum\Api\Endpoint;
 use Flarum\Api\Resource;
 use Flarum\Api\Schema;
@@ -70,7 +71,22 @@ class BlockedRegistrationResource extends Resource\AbstractDatabaseResource
                 ->property('provider_data'),
             // Null for rows blocked before reasons were recorded; the frontend falls back to
             // presenting the raw StopForumSpam response for those.
-            Schema\Str::make('reasons'),
+            Schema\Str::make('reasons')
+                ->get(function (BlockedRegistration $blocked, Context $context) {
+                    // The permission to list registrations can also be granted to moderators.
+                    if ($blocked->reasons === null || $context->getActor()->isAdmin()) {
+                        return $blocked->reasons;
+                    }
+
+                    $data = json_decode($blocked->reasons, true);
+                    if (! isset($data['context']['policyExplanation'])) {
+                        return $blocked->reasons;
+                    }
+
+                    unset($data['context']['policyExplanation']);
+
+                    return json_encode($data);
+                }),
         ];
     }
 

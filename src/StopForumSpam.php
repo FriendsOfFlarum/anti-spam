@@ -17,10 +17,15 @@ use FoF\AntiSpam\Api\BasicFieldData;
 use FoF\AntiSpam\Api\SfsApiSettings;
 use FoF\AntiSpam\Api\SfsClient;
 use FoF\AntiSpam\Api\SfsLookupInterface;
+use FoF\AntiSpam\Api\SfsResponse;
 use FoF\AntiSpam\Blocklist\LocalSfsLookup;
+use FoF\AntiSpam\Registration\Decision;
+use FoF\AntiSpam\Registration\PolicyInterface;
+use FoF\AntiSpam\Registration\RegistrationAttempt;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Support\Arr;
+use Psr\Http\Message\ServerRequestInterface;
 
 class StopForumSpam
 {
@@ -59,127 +64,174 @@ class StopForumSpam
     }
 
     /**
-     * Apply the forum's blocking rules to the lookup results. Return false if the lookup fails.
+     * Apply registration policies when a request is provided, even if the lookup is disabled or fails.
+     * Direct calls without a request use only the built-in checks.
      * Before returning true, record the blocked registration and dispatch RegistrationWasBlocked.
      */
-    public function shouldPreventRegistration(?string $ip, ?string $email, ?string $username, ?string $provider = null, ?array $providerData = null): bool
-    {
+    public function shouldPreventRegistration(
+        ?string $ip,
+        ?string $email,
+        ?string $username,
+        ?string $provider = null,
+        ?array $providerData = null,
+        ?ServerRequestInterface $request = null
+    ): bool {
         $lookup = $this->lookupClass($this->settings);
         if ($lookup === SfsClient::class) {
             $lookup = $this->lookupClass($this->container->make(SfsApiSettings::class));
         }
 
-        if ($lookup === null) {
+        $response = $lookup === null ? null : $this->container->make($lookup)->check($ip, $email, $username);
+        $reasons = $this->blockReasons($response);
+
+        // Keep the original evidence for logging and reporting before policies see the response.
+        $sfsData = $response === null ? '{}' : json_encode($response);
+        $decision = $request === null ? Decision::defer() : $this->policyDecision(
+            new RegistrationAttempt($request, $ip, $email, $username, $provider, $response)
+        );
+
+        if ($decision->blocks) {
+            // A policy alone needs only the identity already recorded in separate columns.
+            if ($reasons->isEmpty()) {
+                $providerData = null;
+            }
+
+            $reasons->reasons[] = BlockReasons::POLICY;
+
+            if ($decision->explanation !== null) {
+                $reasons->context['policyExplanation'] = $decision->explanation;
+            }
+        }
+
+        if ($decision->allows || $reasons->isEmpty()) {
             return false;
         }
 
-        $sfsResponse = $this->container->make($lookup)->check($ip, $email, $username);
+        $this->recordBlock(
+            ['ip' => $ip, 'email' => $email, 'username' => $username],
+            $sfsData,
+            $provider,
+            $providerData,
+            $reasons
+        );
 
-        if ($sfsResponse->success) {
-            // Get frequency threshold (combined total across all enabled fields)
-            // Default to 5 if not set or invalid
-            $requiredFrequency = (int) $this->settings->get('fof-anti-spam.frequency');
-            if ($requiredFrequency <= 0) {
-                $requiredFrequency = 5;
+        return true;
+    }
+
+    private function policyDecision(RegistrationAttempt $attempt): Decision
+    {
+        $decision = Decision::defer();
+
+        foreach ($this->container->tagged(PolicyInterface::class) as $policy) {
+            $result = $policy->decide($attempt);
+
+            if ($result->blocks) {
+                return $result;
             }
 
-            // Get confidence threshold (percentage: 0-100)
-            // Default to 50.0 if not set or invalid
-            $requiredConfidence = (float) $this->settings->get('fof-anti-spam.confidence');
-            if ($requiredConfidence <= 0.0) {
-                $requiredConfidence = 50.0;
-            }
-            // Initialize tracking variables for spam indicators
-            $frequency = 0;      // Total reports across all enabled fields (cumulative)
-            $confidence = 0.0;   // Highest confidence score across all fields (not cumulative)
-            $blacklisted = false;
-            $blacklistedFields = [];
-            $isTorExit = false;
-            $maxListingAgeDays = (int) $this->settings->get('fof-anti-spam.maxListingAgeDays');
-
-            /** @var array<string, \FoF\AntiSpam\Api\BasicFieldData|null> $fieldsToCheck */
-            $fieldsToCheck = ['ip' => $sfsResponse->ip, 'email' => $sfsResponse->email, 'username' => $sfsResponse->username];
-
-            // Check each enabled field and accumulate spam indicators
-            foreach ($fieldsToCheck as $key => $value) {
-                if ($value === null || ! (bool) $this->settings->get("fof-anti-spam.$key")) {
-                    continue;
-                }
-
-                if ($value->blacklisted) {
-                    $blacklisted = true;
-                    $blacklistedFields[] = $key;
-                }
-
-                // A sighting from years ago says little about whoever is registering today. A
-                // blacklisting is exempt: it describes a domain, username or network that only
-                // ever exists to abuse, and StopForumSpam restamps those with the current time.
-                if (! $value->blacklisted && $this->listingIsStale($value, $maxListingAgeDays)) {
-                    continue;
-                }
-
-                // Frequency: sum across fields (e.g., IP:50 + email:50 = total:100)
-                $frequency += $value->frequency ?? 0;
-
-                // Confidence: use max, not sum (if ANY field has high confidence, that's significant)
-                $confidence = max($confidence, $value->confidence ?? 0.0);
-            }
-
-            // Check for Tor exit node if enabled and IP data exists
-            if ($sfsResponse->ip !== null && (bool) $this->settings->get('fof-anti-spam.blockTorExitNodes')) {
-                $isTorExit = $sfsResponse->ip->torexit ?? false;
-            }
-
-            // The ASN comes back on every lookup, including for addresses the database has never
-            // seen, so it says something about traffic no amount of reporting would catch: almost
-            // nobody browses a forum from a hosting provider's network.
-            $isDeniedAsn = $sfsResponse->ip !== null && $this->asnIsDenied($sfsResponse->ip->asn);
-
-            // Block registration if ANY of these conditions are met (OR logic):
-            // 1. Confidence score meets/exceeds threshold (highest confidence from any field)
-            // 2. Frequency count meets/exceeds threshold (cumulative across all fields)
-            // 3. Any field is blacklisted (absolute block)
-            // 4. IP is a Tor exit node (absolute block if feature enabled)
-            // 5. IP sits on an ASN the admin has denied (absolute block, opt in)
-            if ($confidence >= $requiredConfidence || $frequency >= $requiredFrequency || $blacklisted || $isTorExit || $isDeniedAsn) {
-                // Record what actually fired, while the thresholds that produced this decision
-                // are still in scope. Reconstructing it later from the stored response would be
-                // guesswork once an admin changes a threshold.
-                $reasons = new BlockReasons();
-
-                if ($blacklisted) {
-                    $reasons->reasons[] = BlockReasons::BLACKLISTED;
-                    $reasons->context['blacklistedFields'] = $blacklistedFields;
-                }
-
-                if ($isTorExit) {
-                    $reasons->reasons[] = BlockReasons::TOR_EXIT;
-                }
-
-                if ($isDeniedAsn) {
-                    $reasons->reasons[] = BlockReasons::DENIED_ASN;
-                    $reasons->context['asn'] = $sfsResponse->ip?->asn;
-                }
-
-                if ($confidence >= $requiredConfidence) {
-                    $reasons->reasons[] = BlockReasons::CONFIDENCE;
-                    $reasons->context['confidence'] = $confidence;
-                    $reasons->context['confidenceThreshold'] = $requiredConfidence;
-                }
-
-                if ($frequency >= $requiredFrequency) {
-                    $reasons->reasons[] = BlockReasons::FREQUENCY;
-                    $reasons->context['frequency'] = $frequency;
-                    $reasons->context['frequencyThreshold'] = $requiredFrequency;
-                }
-
-                $this->recordBlock(['ip' => $ip, 'email' => $email, 'username' => $username], json_encode($sfsResponse), $provider, $providerData, $reasons);
-
-                return true;
+            if ($result->allows) {
+                $decision = $result;
             }
         }
 
-        return false;
+        return $decision;
+    }
+
+    private function blockReasons(?SfsResponse $sfsResponse): BlockReasons
+    {
+        if (! $sfsResponse?->success) {
+            return new BlockReasons();
+        }
+
+        // Get frequency threshold (combined total across all enabled fields)
+        // Default to 5 if not set or invalid
+        $requiredFrequency = (int) $this->settings->get('fof-anti-spam.frequency');
+        if ($requiredFrequency <= 0) {
+            $requiredFrequency = 5;
+        }
+
+        // Get confidence threshold (percentage: 0-100)
+        // Default to 50.0 if not set or invalid
+        $requiredConfidence = (float) $this->settings->get('fof-anti-spam.confidence');
+        if ($requiredConfidence <= 0.0) {
+            $requiredConfidence = 50.0;
+        }
+        // Initialize tracking variables for spam indicators
+        $frequency = 0;      // Total reports across all enabled fields (cumulative)
+        $confidence = 0.0;   // Highest confidence score across all fields (not cumulative)
+        $blacklistedFields = [];
+        $isTorExit = false;
+        $maxListingAgeDays = (int) $this->settings->get('fof-anti-spam.maxListingAgeDays');
+
+        /** @var array<string, \FoF\AntiSpam\Api\BasicFieldData|null> $fieldsToCheck */
+        $fieldsToCheck = ['ip' => $sfsResponse->ip, 'email' => $sfsResponse->email, 'username' => $sfsResponse->username];
+
+        // Check each enabled field and accumulate spam indicators
+        foreach ($fieldsToCheck as $key => $value) {
+            if ($value === null || ! (bool) $this->settings->get("fof-anti-spam.$key")) {
+                continue;
+            }
+
+            if ($value->blacklisted) {
+                $blacklistedFields[] = $key;
+            }
+
+            // A sighting from years ago says little about whoever is registering today. A
+            // blacklisting is exempt: it describes a domain, username or network that only
+            // ever exists to abuse, and StopForumSpam restamps those with the current time.
+            if (! $value->blacklisted && $this->listingIsStale($value, $maxListingAgeDays)) {
+                continue;
+            }
+
+            // Frequency: sum across fields (e.g., IP:50 + email:50 = total:100)
+            $frequency += $value->frequency ?? 0;
+
+            // Confidence: use max, not sum (if ANY field has high confidence, that's significant)
+            $confidence = max($confidence, $value->confidence ?? 0.0);
+        }
+
+        // Check for Tor exit node if enabled and IP data exists
+        if ($sfsResponse->ip !== null && (bool) $this->settings->get('fof-anti-spam.blockTorExitNodes')) {
+            $isTorExit = $sfsResponse->ip->torexit ?? false;
+        }
+
+        // The ASN comes back on every lookup, including for addresses the database has never
+        // seen, so it says something about traffic no amount of reporting would catch: almost
+        // nobody browses a forum from a hosting provider's network.
+        $isDeniedAsn = $sfsResponse->ip !== null && $this->asnIsDenied($sfsResponse->ip->asn);
+
+        // Record what actually fired, while the thresholds that produced this decision
+        // are still in scope. Reconstructing it later from the stored response would be
+        // guesswork once an admin changes a threshold.
+        $reasons = new BlockReasons();
+
+        if ($blacklistedFields !== []) {
+            $reasons->reasons[] = BlockReasons::BLACKLISTED;
+            $reasons->context['blacklistedFields'] = $blacklistedFields;
+        }
+
+        if ($isTorExit) {
+            $reasons->reasons[] = BlockReasons::TOR_EXIT;
+        }
+
+        if ($isDeniedAsn) {
+            $reasons->reasons[] = BlockReasons::DENIED_ASN;
+            $reasons->context['asn'] = $sfsResponse->ip?->asn;
+        }
+
+        if ($confidence >= $requiredConfidence) {
+            $reasons->reasons[] = BlockReasons::CONFIDENCE;
+            $reasons->context['confidence'] = $confidence;
+            $reasons->context['confidenceThreshold'] = $requiredConfidence;
+        }
+
+        if ($frequency >= $requiredFrequency) {
+            $reasons->reasons[] = BlockReasons::FREQUENCY;
+            $reasons->context['frequency'] = $frequency;
+            $reasons->context['frequencyThreshold'] = $requiredFrequency;
+        }
+
+        return $reasons;
     }
 
     /**
