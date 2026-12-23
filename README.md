@@ -400,12 +400,14 @@ return [
 Policies run on the `users.create` request after the honeypot and any StopForumSpam lookup,
 before Flarum validates the account. This covers both `/register` and direct API sign-ups.
 FoF skips accounts created by administrators and requests missing both email and username.
-Use `$attempt->request` to read headers or extra sign-up fields. Avoid logging the request
-as it can contain passwords and tokens.
 
-Use the attempt's `ip`, `provider`, `email` and `username` for the values FoF checks. OAuth values
-take precedence over submitted values. Fields can be absent, for example when an extension
-generates a username later.
+Use the attempt's `ip`, `provider`, `email` and `username` for the values FoF checks. Email and
+username from a registration token take precedence over submitted values. Either may be absent.
+
+`$attempt->request` contains the headers and raw fields submitted by the visitor. Treat them as
+untrusted input. For example, an OAuth provider can supply a different nickname and extensions
+can change fields before the account is saved. Avoid logging the request because it can contain
+passwords and tokens.
 
 Policies also run when StopForumSpam is disabled. `$attempt->sfsResponse` is `null` if FoF skipped
 the lookup. A failed lookup returns a response with `success` set to `false`. A successful lookup

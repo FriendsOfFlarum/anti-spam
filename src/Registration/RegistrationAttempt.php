@@ -20,7 +20,7 @@ use Psr\Http\Message\ServerRequestInterface;
 final readonly class RegistrationAttempt
 {
     /**
-     * @param ServerRequestInterface $request The users.create request, including the original submitted attributes.
+     * @param ServerRequestInterface $request The raw users.create request. A provider can override submitted attributes.
      * @param SfsResponse|null $sfsResponse Null if the lookup was skipped. Check success and treat the results as read-only.
      */
     public function __construct(
