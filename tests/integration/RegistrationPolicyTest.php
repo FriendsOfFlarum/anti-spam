@@ -12,8 +12,10 @@
 namespace FoF\AntiSpam\Tests\integration;
 
 use Flarum\Extend;
+use Flarum\Foundation\ErrorHandling\LogReporter;
 use Flarum\Testing\integration\TestCase;
 use Flarum\User\RegistrationToken;
+use Flarum\User\User;
 use FoF\AntiSpam\Api\SfsClient;
 use FoF\AntiSpam\Blocklist\BlocklistStore;
 use FoF\AntiSpam\Extend\RegistrationPolicy;
@@ -25,6 +27,7 @@ use FoF\AntiSpam\SfsMode;
 use FoF\AntiSpam\StopForumSpam;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
+use RuntimeException;
 
 class RegistrationPolicyTest extends TestCase
 {
@@ -264,6 +267,36 @@ class RegistrationPolicyTest extends TestCase
 
         $this->assertSame(422, $this->register());
         $this->assertSame(['policy'], json_decode(BlockedRegistration::sole()->reasons, true)['reasons']);
+    }
+
+    #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function a_policy_error_aborts_registration_without_recording_or_reporting_spam(bool $duringResolution)
+    {
+        $this->knownSpammer('visitor');
+        $this->extend(new RegistrationPolicy(AllowPolicy::class));
+        $later = $this->policy(Decision::allow());
+        $container = $this->app()->getContainer();
+        $failure = new RuntimeException('Policy failed');
+
+        if ($duringResolution) {
+            $container->bind(AllowPolicy::class, fn () => throw $failure);
+        } else {
+            $policy = $this->createStub(AllowPolicy::class);
+            $policy->method('decide')->willThrowException($failure);
+            $container->instance(AllowPolicy::class, $policy);
+        }
+
+        $reporter = $this->createMock(LogReporter::class);
+        $reporter->expects($this->once())->method('report')->with($this->identicalTo($failure));
+        $container->instance(LogReporter::class, $reporter);
+
+        $this->assertSame(500, $this->register());
+        $this->assertNull($later->attempt);
+        $this->assertFalse(User::where('username', 'visitor')->exists());
+        $this->assertSame(0, BlockedRegistration::count());
+        $this->assertSame([], $this->sfsReports());
     }
 
     #[Test]

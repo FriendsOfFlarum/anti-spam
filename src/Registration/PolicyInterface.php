@@ -20,6 +20,7 @@ interface PolicyInterface
      * Return Decision::defer() to leave the decision to other policies and FoF,
      * Decision::allow() to override the StopForumSpam checks, or Decision::block()
      * to refuse the attempt. The first block wins over any allow.
+     * Uncaught exceptions abort registration and propagate to Flarum.
      */
     public function decide(RegistrationAttempt $attempt): Decision;
 }

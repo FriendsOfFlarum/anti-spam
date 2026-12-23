@@ -417,6 +417,10 @@ can include results for fields disabled in the admin panel. Treat the response a
 - `Decision::block()` stops evaluation and wins over any allow. Find these attempts with
   `reason:policy` in the blocked registrations list.
 
+If resolving or running a policy throws an exception, registration stops and Flarum handles
+the error. FoF neither records a block nor reports the visitor. If your policy can safely
+skip a check, catch the specific error in `decide()` and return `Decision::defer()`.
+
 You can pass a short explanation to `Decision::block()`. Only administrators see it in the
 registration details. Visitors get the usual spam filter message. FoF stores up to 300 characters
 of plain text. Keep personal data and credentials out of the explanation.
