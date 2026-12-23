@@ -263,9 +263,13 @@ class RegistrationPolicyTest extends TestCase
     {
         $policies = [new RegistrationPolicy(AllowPolicy::class), new RegistrationPolicy(RecordingPolicy::class)];
         $this->extend(...($allowFirst ? $policies : array_reverse($policies)));
-        $this->app()->getContainer()->instance(RecordingPolicy::class, new RecordingPolicy(Decision::block()));
+        $container = $this->app()->getContainer();
+        $allow = new AllowPolicy();
+        $container->instance(AllowPolicy::class, $allow);
+        $container->instance(RecordingPolicy::class, new RecordingPolicy(Decision::block()));
 
         $this->assertSame(422, $this->register());
+        $this->assertSame($allowFirst, $allow->called);
         $this->assertSame(['policy'], json_decode(BlockedRegistration::sole()->reasons, true)['reasons']);
     }
 
@@ -343,8 +347,12 @@ class RecordingPolicy implements PolicyInterface
 
 class AllowPolicy implements PolicyInterface
 {
+    public bool $called = false;
+
     public function decide(RegistrationAttempt $attempt): Decision
     {
+        $this->called = true;
+
         return Decision::allow();
     }
 }
