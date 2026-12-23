@@ -683,6 +683,10 @@ php flarum migrate
 php flarum cache:clear
 ```
 
+If you translate or override `fof-anti-spam.forum.message.stopforumspam.blocked`, move your
+translation to `fof-anti-spam.forum.message.registration.blocked`. Keep the message generic
+because both StopForumSpam and custom policies use it.
+
 ## Links
 
 - [Packagist](https://packagist.org/packages/fof/anti-spam)
